@@ -41,13 +41,29 @@ export { dither, frameTime } from './core/effects/util';
 export type { RenderContext } from './core/effects/util';
 
 export {
+  ARCANE_RAMP,
+  BLOOD_RAMP,
   ENERGY_RAMP,
   FIRE_RAMP,
+  GHOST_RAMP,
+  GOLD_RAMP,
   HEAL_RAMP,
+  HOLY_RAMP,
+  ICE_RAMP,
+  LAVA_RAMP,
+  PLASMA_RAMP,
+  POISON_RAMP,
   ROCK_RAMP,
+  SHADOW_RAMP,
   SLASH_RAMP,
   SMOKE_RAMP,
+  THEME_RAMPS,
+  WATER_RAMP,
+  WIND_RAMP,
 } from './core/ramps';
+
+export { EFFECT_FORMS, EFFECT_THEMES } from './core/themed';
+export type { EffectFormDescriptor, EffectThemeDescriptor } from './core/themed';
 
 export { generateEffect, renderEffect } from './core/pipeline';
 export {

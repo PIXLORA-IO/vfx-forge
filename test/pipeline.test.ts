@@ -589,6 +589,7 @@ describe('determinism and raw equivalence', () => {
   });
 
   it('keeps raw frames identical to renderEffect without palette or scale', () => {
+    expect(EFFECT_NAMES).toHaveLength(300);
     for (const effect of EFFECT_NAMES) {
       const generated = generateEffect(effect, { seed: 13 });
       const raw = renderEffect(effect, { seed: 13 });
@@ -596,7 +597,7 @@ describe('determinism and raw equivalence', () => {
       expect(generated.manifest.settings.palette).toBeNull();
       expect(generated.manifest.settings.scale).toBe(1);
     }
-  });
+  }, 120_000);
 
   it('propagates option validation errors before rendering', () => {
     expect(() => generateEffect('nuke' as EffectName)).toThrow(RangeError);

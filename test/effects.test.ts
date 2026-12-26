@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BASE_EFFECT_NAMES,
   EFFECT_DESCRIPTORS,
+  EFFECT_FORMS,
   EFFECT_NAMES,
+  EFFECT_THEMES,
   ENERGY_RAMP,
   FIRE_RAMP,
+  FORM_NAMES,
   HEAL_RAMP,
   ROCK_RAMP,
   SLASH_RAMP,
   SMOKE_RAMP,
+  THEME_NAMES,
+  THEME_RAMPS,
   countOpaque,
   defaultFramesFor,
   isEffectName,
@@ -17,6 +23,7 @@ import {
   settingsFromResolved,
 } from '../src/index';
 import type {
+  BaseEffectName,
   EffectName,
   EffectOptions,
   FacingDirection,
@@ -73,9 +80,29 @@ function allFrameOpaque(frames: ReadonlyArray<{ width: number; height: number; d
   return frames.reduce((total, frame) => total + countOpaque(frame), 0);
 }
 
+function centroidY(frames: ReturnType<typeof renderEffect>): number {
+  let sum = 0;
+  let count = 0;
+  for (const frame of frames) {
+    for (let y = 0; y < frame.height; y += 1) {
+      for (let x = 0; x < frame.width; x += 1) {
+        if ((frame.data[(y * frame.width + x) * 4 + 3] ?? 0) === 0) continue;
+        sum += y;
+        count += 1;
+      }
+    }
+  }
+  return count === 0 ? 0 : sum / count;
+}
+
+const THEMED_EFFECTS: readonly EffectName[] = EFFECT_THEMES.flatMap((theme) =>
+  EFFECT_FORMS.map((form) => `${theme.name}-${form.name}` as EffectName),
+);
+
 describe('effect catalog', () => {
-  it('lists all twelve effects in catalog order', () => {
-    expect(EFFECT_NAMES).toEqual([
+  it('lists all 300 effects in catalog order', () => {
+    expect(EFFECT_NAMES).toHaveLength(300);
+    expect(EFFECT_NAMES.slice(0, 12)).toEqual([
       'explosion',
       'hit-flash',
       'shockwave',
@@ -89,9 +116,28 @@ describe('effect catalog', () => {
       'smoke-puff',
       'heal',
     ]);
+    expect(EFFECT_NAMES.slice(0, BASE_EFFECT_NAMES.length)).toEqual([...BASE_EFFECT_NAMES]);
+    expect(EFFECT_THEMES.map((theme) => theme.name)).toEqual([...THEME_NAMES]);
+    expect(EFFECT_FORMS.map((form) => form.name)).toEqual([...FORM_NAMES]);
+    expect(EFFECT_NAMES.slice(BASE_EFFECT_NAMES.length)).toEqual(
+      THEME_NAMES.flatMap((theme) => FORM_NAMES.map((form) => `${theme}-${form}`)),
+    );
+    expect(Object.isFrozen(EFFECT_NAMES)).toBe(true);
     expect(Object.isFrozen(EFFECT_DESCRIPTORS)).toBe(true);
+    expect(Object.isFrozen(EFFECT_THEMES)).toBe(true);
+    expect(Object.isFrozen(EFFECT_FORMS)).toBe(true);
+    for (const theme of EFFECT_THEMES) {
+      expect(Object.isFrozen(theme)).toBe(true);
+      expect(theme.label.length).toBeGreaterThan(0);
+    }
+    for (const form of EFFECT_FORMS) {
+      expect(Object.isFrozen(form)).toBe(true);
+      expect(Object.isFrozen(form.params)).toBe(true);
+      expect(form.summary.length).toBeGreaterThan(0);
+    }
 
     const effects = listEffects();
+    expect(effects).toHaveLength(300);
     expect(effects.map((entry) => entry.name)).toEqual([...EFFECT_NAMES]);
     for (const entry of effects) {
       expect(entry.summary.length).toBeGreaterThan(0);
@@ -104,6 +150,19 @@ describe('effect catalog', () => {
         params: expected.params,
       });
       expect(defaultFramesFor(expected.effect)).toBe(expected.frames);
+    }
+    for (const theme of EFFECT_THEMES) {
+      for (const form of EFFECT_FORMS) {
+        const name = `${theme.name}-${form.name}` as EffectName;
+        const descriptor = effects.find((entry) => entry.name === name);
+        expect(descriptor).toEqual({
+          name,
+          summary: `${theme.label} ${form.name}: ${form.summary}.`,
+          defaultFrames: form.defaultFrames,
+          params: [...form.params],
+        });
+        expect(defaultFramesFor(name)).toBe(form.defaultFrames);
+      }
     }
   });
 
@@ -120,7 +179,23 @@ describe('effect catalog', () => {
     for (const name of EFFECT_NAMES) {
       expect(isEffectName(name)).toBe(true);
     }
-    for (const value of ['', 'Explosion', 'explode', 'nuke', 'hit_flash']) {
+    for (const value of [
+      '',
+      'Explosion',
+      'explode',
+      'nuke',
+      'hit_flash',
+      'hitflash',
+      'fire',
+      'fire-',
+      '-nova',
+      'firenova',
+      'fire_nova',
+      'fire-nova-2',
+      'dragon-nova',
+      'ICE-NOVA',
+      'fire-Nova',
+    ]) {
       expect(isEffectName(value)).toBe(false);
     }
   });
@@ -186,7 +261,7 @@ describe('renderEffect defaults', () => {
   }
 });
 
-const allowedRamps: Record<EffectName, Set<string>> = {
+const BASE_RAMPS: Record<BaseEffectName, Set<string>> = {
   explosion: rampHexes(FIRE_RAMP, SMOKE_RAMP),
   'hit-flash': rampHexes(FIRE_RAMP),
   shockwave: rampHexes(ENERGY_RAMP),
@@ -200,6 +275,17 @@ const allowedRamps: Record<EffectName, Set<string>> = {
   'smoke-puff': rampHexes(SMOKE_RAMP),
   heal: rampHexes(HEAL_RAMP),
 };
+
+const allowedRamps: Record<EffectName, Set<string>> = (() => {
+  const map = { ...BASE_RAMPS } as unknown as Record<EffectName, Set<string>>;
+  for (const theme of EFFECT_THEMES) {
+    const allowed = rampHexes(THEME_RAMPS[theme.name]);
+    for (const form of EFFECT_FORMS) {
+      map[`${theme.name}-${form.name}` as EffectName] = allowed;
+    }
+  }
+  return map;
+})();
 
 describe('per-effect variants', () => {
   it('slash sweeps in three distinct directions', () => {
@@ -356,6 +442,164 @@ describe('per-effect variants', () => {
   });
 });
 
+describe('themed effects', () => {
+  it('renders all 288 combinations with the shared invariants', () => {
+    const failures: string[] = [];
+    expect(THEMED_EFFECTS).toHaveLength(288);
+    for (const effect of THEMED_EFFECTS) {
+      const defaultFrames = defaultFramesFor(effect);
+      const frames = renderEffect(effect, { seed: 11 });
+      if (frames.length !== defaultFrames) {
+        failures.push(`${effect}: expected ${defaultFrames} frames, got ${frames.length}`);
+        continue;
+      }
+      for (const frame of frames) {
+        if (frame.width !== 32 || frame.height !== 32 || frame.data.length !== 32 * 32 * 4) {
+          failures.push(`${effect}: expected 32x32 frames`);
+          break;
+        }
+      }
+      const counts = frames.map((frame) => countOpaque(frame));
+      const first = counts[0] ?? 0;
+      const peak = Math.max(...counts);
+      const last = counts[counts.length - 1] ?? 0;
+      if (first <= 0) failures.push(`${effect}: first frame is empty`);
+      if (peak < first) failures.push(`${effect}: peak ${peak} is below first frame ${first}`);
+      if (last > peak * 0.25) failures.push(`${effect}: last frame ${last} exceeds 25% of peak ${peak}`);
+      if (last >= first) failures.push(`${effect}: last frame ${last} is not below first frame ${first}`);
+
+      const again = renderEffect(effect, { seed: 11 });
+      if (!frameListsEqual(frames, again)) failures.push(`${effect}: not deterministic for seed 11`);
+      const other = renderEffect(effect, { seed: 12 });
+      if (other.length !== frames.length || frameListsEqual(frames, other)) {
+        failures.push(`${effect}: seed 12 output does not differ`);
+      }
+
+      const allowed = allowedRamps[effect];
+      for (const frame of frames) {
+        for (const color of opaqueColors(frame)) {
+          if (!allowed.has(color)) {
+            failures.push(`${effect}: color ${color} is outside its theme ramp`);
+            break;
+          }
+        }
+      }
+
+      for (const size of [8, 64]) {
+        const custom = renderEffect(effect, { seed: 5, size, frames: 5 });
+        if (custom.length !== 5) failures.push(`${effect}: size ${size} returned ${custom.length} frames`);
+        for (const frame of custom) {
+          if (frame.width !== size || frame.height !== size) {
+            failures.push(`${effect}: size ${size} frame is ${frame.width}x${frame.height}`);
+            break;
+          }
+        }
+        if (countOpaque(custom[0]!) <= 0) failures.push(`${effect}: size ${size} first frame is empty`);
+      }
+
+      const single = renderEffect(effect, { seed: 5, frames: 1 });
+      if (single.length !== 1 || countOpaque(single[0]!) <= 0) {
+        failures.push(`${effect}: single frame is empty or has the wrong length`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 120_000);
+
+  it('gives each theme its own ramp while sharing every form', () => {
+    const failures: string[] = [];
+    const fireRamp = rampHexes(THEME_RAMPS.fire);
+    const iceRamp = rampHexes(THEME_RAMPS.ice);
+    for (const form of EFFECT_FORMS) {
+      const fire = renderEffect(`fire-${form.name}` as EffectName, { seed: 9 });
+      const ice = renderEffect(`ice-${form.name}` as EffectName, { seed: 9 });
+      if (frameListsEqual(fire, ice)) failures.push(`${form.name}: fire and ice render identically`);
+      for (const frame of fire) {
+        for (const color of opaqueColors(frame)) {
+          if (!fireRamp.has(color)) {
+            failures.push(`fire-${form.name}: color ${color} is outside the fire ramp`);
+            break;
+          }
+        }
+      }
+      for (const frame of ice) {
+        for (const color of opaqueColors(frame)) {
+          if (!iceRamp.has(color)) {
+            failures.push(`ice-${form.name}: color ${color} is outside the ice ramp`);
+            break;
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('supports direction on themed slash, beam, and trail', () => {
+    const failures: string[] = [];
+    const directions: SlashDirection[] = ['horizontal', 'vertical', 'diagonal'];
+    for (const theme of THEME_NAMES) {
+      for (const form of ['slash', 'beam', 'trail'] as const) {
+        const effect = `${theme}-${form}` as EffectName;
+        const variants = directions.map((direction) => renderEffect(effect, { seed: 4, direction }));
+        for (const frames of variants) {
+          if (frames.length !== defaultFramesFor(effect)) {
+            failures.push(`${effect}: unexpected frame count ${frames.length}`);
+          }
+          if (allFrameOpaque(frames) <= 0) failures.push(`${effect}: empty frames`);
+        }
+        for (let i = 0; i < variants.length; i += 1) {
+          for (let j = i + 1; j < variants.length; j += 1) {
+            if (frameListsEqual(variants[i]!, variants[j]!)) {
+              failures.push(`${effect}: ${directions[i]} and ${directions[j]} are identical`);
+            }
+          }
+        }
+        const again = renderEffect(effect, { seed: 4, direction: 'vertical' });
+        if (!frameListsEqual(variants[1]!, again)) failures.push(`${effect}: vertical is not deterministic`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('supports ground and ring shapes on themed wave', () => {
+    const failures: string[] = [];
+    for (const theme of THEME_NAMES) {
+      const effect = `${theme}-wave` as EffectName;
+      const ring = renderEffect(effect, { seed: 8 });
+      const ground = renderEffect(effect, { seed: 8, shape: 'ground' });
+      if (frameListsEqual(ring, ground)) failures.push(`${effect}: ring and ground are identical`);
+      if (allFrameOpaque(ground) <= 0) failures.push(`${effect}: ground frames are empty`);
+      if (centroidY(ground) <= centroidY(ring)) failures.push(`${effect}: ground is not lower than ring`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('draws more pixels as strikes increase on themed chain', () => {
+    const failures: string[] = [];
+    for (const theme of THEME_NAMES) {
+      const effect = `${theme}-chain` as EffectName;
+      const variants = [1, 2, 3, 4].map((strikes) => renderEffect(effect, { seed: 6, strikes }));
+      for (const frames of variants) {
+        if (frames.length !== 4) failures.push(`${effect}: unexpected frame count ${frames.length}`);
+        if (countOpaque(frames[0]!) <= 0) failures.push(`${effect}: first frame is empty`);
+      }
+      for (let i = 0; i < variants.length; i += 1) {
+        for (let j = i + 1; j < variants.length; j += 1) {
+          if (frameListsEqual(variants[i]!, variants[j]!)) {
+            failures.push(`${effect}: strikes ${i + 1} and ${j + 1} are identical`);
+          }
+        }
+      }
+      if (countOpaque(variants[2]![0]!) <= countOpaque(variants[0]![0]!)) {
+        failures.push(`${effect}: strikes 3 does not draw more pixels than strikes 1`);
+      }
+      if (countOpaque(variants[3]![0]!) <= countOpaque(variants[0]![0]!)) {
+        failures.push(`${effect}: strikes 4 does not draw more pixels than strikes 1`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+});
+
 describe('resolveEffectOptions', () => {
   it('resolves documented defaults', () => {
     expect(resolveEffectOptions('explosion')).toEqual({
@@ -436,7 +680,7 @@ describe('resolveEffectOptions', () => {
     expectThrow(
       () => renderEffect('nuke' as EffectName),
       RangeError,
-      /Unknown effect "nuke"\. Expected one of: explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, heal\./,
+      /Unknown effect "nuke"\. Expected one of 300 built-in effects; use --list or listEffects\(\) to list them\./,
     );
     expectThrow(
       () => renderEffect('explosion', null as unknown as EffectOptions),

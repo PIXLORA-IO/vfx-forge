@@ -22,7 +22,7 @@ export type {
   SpriteMetadata,
 };
 
-export const EFFECT_NAMES = [
+export const BASE_EFFECT_NAMES = [
   'explosion',
   'hit-flash',
   'shockwave',
@@ -37,7 +37,63 @@ export const EFFECT_NAMES = [
   'heal',
 ] as const;
 
-export type EffectName = (typeof EFFECT_NAMES)[number];
+export type BaseEffectName = (typeof BASE_EFFECT_NAMES)[number];
+
+export const THEME_NAMES = [
+  'fire',
+  'ice',
+  'water',
+  'storm',
+  'nature',
+  'poison',
+  'holy',
+  'shadow',
+  'arcane',
+  'plasma',
+  'blood',
+  'gold',
+  'ghost',
+  'lava',
+  'earth',
+  'wind',
+] as const;
+
+export type EffectTheme = (typeof THEME_NAMES)[number];
+
+export const FORM_NAMES = [
+  'burst',
+  'nova',
+  'wave',
+  'beam',
+  'slash',
+  'shards',
+  'pillar',
+  'geyser',
+  'orb',
+  'cloud',
+  'vortex',
+  'rune',
+  'motes',
+  'flare',
+  'chain',
+  'trail',
+  'cyclone',
+  'shatter',
+] as const;
+
+export type EffectForm = (typeof FORM_NAMES)[number];
+
+/** Themed effect name in `<theme>-<form>` form, e.g. "ice-nova" or "shadow-vortex". */
+export type ThemedEffectName = `${EffectTheme}-${EffectForm}`;
+
+/** Every built-in effect: the 12 classic effects plus all 16 x 18 themed combinations (300 total). */
+export type EffectName = BaseEffectName | ThemedEffectName;
+
+/** All built-in effect names: classics first, then themed effects in theme-major catalog order. */
+export const EFFECT_NAMES: readonly EffectName[] = Object.freeze([
+  ...BASE_EFFECT_NAMES,
+  ...THEME_NAMES.flatMap((theme) => FORM_NAMES.map((form) => `${theme}-${form}` as ThemedEffectName)),
+]);
 
 export const SLASH_DIRECTIONS = ['horizontal', 'vertical', 'diagonal'] as const;
 
@@ -74,13 +130,13 @@ export interface EffectOptions {
   padding?: number;
   /** Engine metadata format. Defaults to "phaser". */
   format?: MetadataFormat;
-  /** Slash and beam only: sweep or beam orientation (also passed to custom renderers). Defaults to "horizontal". */
+  /** Slash, beam, trail, and themed slash/beam/trail orientation (also passed to custom renderers). Defaults to "horizontal". */
   direction?: SlashDirection;
   /** Muzzle-flash only: firing direction (also passed to custom renderers). Defaults to "right". */
   facing?: FacingDirection;
-  /** Shockwave only: circle ring or squashed ground ellipse (also passed to custom renderers). Defaults to "ring". */
+  /** Shockwave and themed wave only: circle ring or squashed ground ellipse (also passed to custom renderers). Defaults to "ring". */
   shape?: ShockwaveShape;
-  /** Lightning only: number of parallel bolts, 1-4 (also passed to custom renderers). Defaults to 1. */
+  /** Lightning and themed chain only: number of bolts, 1-4 (also passed to custom renderers). Defaults to 1. */
   strikes?: number;
 }
 

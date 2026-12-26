@@ -1,4 +1,12 @@
-import type { EffectName, PixelGrid, ResolvedEffectOptions } from '../types';
+import { BASE_EFFECT_NAMES } from '../types';
+import type {
+  BaseEffectName,
+  EffectForm,
+  EffectName,
+  EffectTheme,
+  PixelGrid,
+  ResolvedEffectOptions,
+} from '../types';
 import { renderBeam } from './effects/beam';
 import { renderDebris } from './effects/debris';
 import { renderExplosion } from './effects/explosion';
@@ -12,10 +20,11 @@ import { renderSlash } from './effects/slash';
 import { renderSmokePuff } from './effects/smoke-puff';
 import { renderSparkBurst } from './effects/spark-burst';
 import type { RenderContext } from './effects/util';
+import { renderThemedEffect } from './themed';
 
 type Renderer = (ctx: RenderContext) => PixelGrid[];
 
-const RENDERERS: Record<EffectName, Renderer> = {
+const BASE_RENDERERS: Record<BaseEffectName, Renderer> = {
   explosion: renderExplosion,
   'hit-flash': renderHitFlash,
   shockwave: renderShockwave,
@@ -30,9 +39,22 @@ const RENDERERS: Record<EffectName, Renderer> = {
   heal: renderHeal,
 };
 
+function isBaseEffectName(value: string): value is BaseEffectName {
+  return (BASE_EFFECT_NAMES as readonly string[]).includes(value);
+}
+
+function themedRenderer(effect: Exclude<EffectName, BaseEffectName>): Renderer {
+  const separator = effect.indexOf('-');
+  const theme = effect.slice(0, separator) as EffectTheme;
+  const form = effect.slice(separator + 1) as EffectForm;
+  return (ctx) => renderThemedEffect(theme, form, ctx);
+}
+
 /** Renders the raw canonical-color frames for already-resolved options. */
 export function renderEffectFrames(resolved: ResolvedEffectOptions): PixelGrid[] {
-  const render = RENDERERS[resolved.effect];
+  const render: Renderer = isBaseEffectName(resolved.effect)
+    ? BASE_RENDERERS[resolved.effect]
+    : themedRenderer(resolved.effect);
   return render({
     size: resolved.size,
     frames: resolved.frames,

@@ -41,7 +41,8 @@ src/
     ├── rng.ts            Seeded mulberry32 RNG, stateless hash, seed mixing
     ├── draw.ts           Canvas, pixel, line, circle, and polygon primitives
     ├── math.ts           clamp, lerp, smoothstep, easeOutCubic
-    ├── ramps.ts          Canonical FIRE, SMOKE, ENERGY, SLASH, ROCK, and HEAL ramps
+    ├── ramps.ts          Canonical ramps (18) and the THEME_RAMPS theme-to-ramp map
+    ├── themed.ts         Theme and form catalog (EFFECT_THEMES, EFFECT_FORMS) and renderThemedEffect
     └── effects/
         ├── util.ts       Shared RenderContext, normalized frame time, dither test
         ├── explosion.ts  Fireball with cooling smoke and flying sparks
@@ -55,7 +56,8 @@ src/
         ├── flame.ts      Anchored swaying flame with rising embers
         ├── spark-burst.ts  Radial streaks bursting from a central pop
         ├── smoke-puff.ts   Billowing smoke cluster that drifts upward
-        └── heal.ts       Rising plus-shaped sparkles over a ground ring
+        ├── heal.ts       Rising plus-shaped sparkles over a ground ring
+        └── themed/       Shared themed form renderers (one file per form, plus shared.ts helpers)
 test/                     Vitest suites (helpers, rng, draw, effects, pipeline, custom, CLI)
 assets/                   README logo and demo images
 ```
@@ -79,11 +81,19 @@ You don't need to modify this repository to ship your own effect: `defineEffect`
 To propose a new built-in effect, open a **New effect request** issue first — the issue template asks for the name, how it should look and move, suggested frames, per-effect parameters, and references. Once the design is agreed on, a pull request adds the effect in these places:
 
 1. **Renderer** — create `src/core/effects/<name>.ts` exporting a pure `(ctx: RenderContext) => PixelGrid[]` function. Draw from the canonical ramps in `src/core/ramps.ts`, derive time with `frameTime(index, ctx.frames)`, seed with `createRng(mixSeed(ctx.seed, salt))` and `hash2`, keep the last frame empty so playback returns cleanly to nothing (sparse ghost frames such as `lightning`'s are the exception), and make sure it renders at every `size` from `8` to `128` and every frame count from `1` to `64`.
-2. **Catalog** — add the slug to `EFFECT_NAMES` in `src/types.ts` and an entry to `EFFECT_META` in `src/core/options.ts` (`summary`, `defaultFrames`, `params`). The CLI `--list`, default frames, option validation, and `listEffects()` all derive from these.
-3. **Renderer map** — register the renderer in `RENDERERS` in `src/core/render.ts`; the `Record<EffectName, Renderer>` type makes TypeScript flag a missing entry.
-4. **Tests** — add the effect to `EFFECT_CASES` and `allowedRamps` in `test/effects.test.ts` and to its catalog-order `EFFECT_NAMES` assertion, update the `--list` expectations in `test/cli.test.ts` (human-readable and `--json`), and add a per-effect variant test for any new parameter. `test/pipeline.test.ts` runs its determinism and raw-frame checks over `EFFECT_NAMES` automatically.
+2. **Catalog** — add the slug to `BASE_EFFECT_NAMES` in `src/types.ts` (it flows into `EFFECT_NAMES`, ahead of the themed entries) and an entry to `BASE_EFFECT_META` in `src/core/options.ts` (`summary`, `defaultFrames`, `params`). The CLI `--list`, default frames, option validation, and `listEffects()` all derive from these.
+3. **Renderer map** — register the renderer in `BASE_RENDERERS` in `src/core/render.ts`; the `Record<BaseEffectName, Renderer>` type makes TypeScript flag a missing entry. Themed names route to `renderThemedEffect` and need no entry here.
+4. **Tests** — add the effect to `EFFECT_CASES` and `BASE_RAMPS` in `test/effects.test.ts` and to its catalog-order assertions, update the `--list` expectations in `test/cli.test.ts` (human-readable and `--json`), and add a per-effect variant test for any new parameter. `test/pipeline.test.ts` runs its determinism and raw-frame checks over `EFFECT_NAMES` automatically.
 5. **Docs and demo assets** — add the effect to the catalog table and bullets, the Demo section, the CLI `--list` block, and the default-frame lists in `README.md`; regenerate its `assets/demo-<name>.png` strip and the `assets/demo-sheet.png` contact sheet with `generateEffect(effect, { seed: 7, size: 32, palette: 'pico8', scale: 2 })` at the effect's default frame count, matching the existing layout.
-6. **New per-effect parameters** (only if needed) — extend `EffectOptions` and `ResolvedEffectOptions` in `src/types.ts`, add validation and defaults in `src/core/options.ts`, list the parameter name in `EFFECT_META.params`, pass it through the CLI in `src/cli.ts`, and document it in the `README.md` option tables. Validation applies to every effect, even those that ignore the parameter.
+6. **New per-effect parameters** (only if needed) — extend `EffectOptions` and `ResolvedEffectOptions` in `src/types.ts`, add validation and defaults in `src/core/options.ts`, list the parameter name in that effect's `params`, pass it through the CLI in `src/cli.ts`, and document it in the `README.md` option tables. Validation applies to every effect, even those that ignore the parameter.
+
+### Adding a theme or form
+
+Most catalog growth reuses the themed grid: every `<theme>-<form>` pair is generated automatically, so new looks rarely need a new renderer.
+
+- **New theme** — add the name to `THEME_NAMES` in `src/types.ts`, add its frozen ramp to `src/core/ramps.ts` and map it in `THEME_RAMPS`, then add a `{ name, label }` entry to `EFFECT_THEMES` in `src/core/themed.ts`. Update the fixed effect counts in `test/effects.test.ts` and `test/cli.test.ts` and run the suite — the themed invariant tests cover the new theme across all forms, ramps, directions, shapes, and strikes.
+- **New form** — add the name to `FORM_NAMES` in `src/types.ts`, add a `{ name, summary, defaultFrames, params }` entry to `EFFECT_FORMS`, register its renderer in `FORM_RENDERERS` in `src/core/themed.ts`, and create `src/core/effects/themed/<form>.ts` exporting a pure `(ctx: RenderContext, ramp: readonly RGBA[]) => PixelGrid[]` function. Draw only with tiers of the passed `ramp` (share helpers through `effects/themed/shared.ts`), keep the last frame empty, and update the counts, `README.md` tables, and demo matrix.
+- **Themed tests** — `describe('themed effects')` in `test/effects.test.ts` iterates over every theme and form, so a correctly registered theme or form is validated for frame invariants, ramp colors, determinism, direction, shape, and strikes without new cases. The `--list` test in `test/cli.test.ts` pads names to the longest catalog name (currently 14) and asserts every entry; update its counts, samples, and padding when the catalog grows.
 
 Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull request.
 

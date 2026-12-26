@@ -1,16 +1,20 @@
 import { METADATA_FORMATS, isMetadataFormat, loadPalette } from 'pixel-snap';
 import {
+  BASE_EFFECT_NAMES,
   EFFECT_NAMES,
   FACING_DIRECTIONS,
   SHOCKWAVE_SHAPES,
   SLASH_DIRECTIONS,
+  type BaseEffectName,
   type EffectDescriptor,
   type EffectName,
   type EffectOptions,
   type ManifestSettings,
   type Palette,
   type ResolvedEffectOptions,
+  type ThemedEffectName,
 } from '../types';
+import { EFFECT_FORMS, EFFECT_THEMES, type EffectFormDescriptor, type EffectThemeDescriptor } from './themed';
 
 export const DEFAULT_SEED = 1;
 export const DEFAULT_SIZE = 32;
@@ -28,7 +32,7 @@ interface EffectMeta {
   params: string[];
 }
 
-const EFFECT_META: Record<EffectName, EffectMeta> = {
+const BASE_EFFECT_META: Record<BaseEffectName, EffectMeta> = {
   explosion: {
     summary: 'Seeded fireball with a white-hot core, cooling smoke, and flying sparks.',
     defaultFrames: 8,
@@ -91,6 +95,27 @@ const EFFECT_META: Record<EffectName, EffectMeta> = {
   },
 };
 
+function themedMeta(theme: EffectThemeDescriptor, form: EffectFormDescriptor): EffectMeta {
+  return {
+    summary: `${theme.label} ${form.name}: ${form.summary}.`,
+    defaultFrames: form.defaultFrames,
+    params: [...form.params],
+  };
+}
+
+const EFFECT_META: Record<EffectName, EffectMeta> = (() => {
+  const meta = {} as Record<EffectName, EffectMeta>;
+  for (const name of BASE_EFFECT_NAMES) {
+    meta[name] = BASE_EFFECT_META[name];
+  }
+  for (const theme of EFFECT_THEMES) {
+    for (const form of EFFECT_FORMS) {
+      meta[`${theme.name}-${form.name}` as ThemedEffectName] = themedMeta(theme, form);
+    }
+  }
+  return meta;
+})();
+
 export const EFFECT_DESCRIPTORS: readonly EffectDescriptor[] = Object.freeze(
   EFFECT_NAMES.map((name) => ({
     name,
@@ -108,8 +133,10 @@ export function listEffects(): EffectDescriptor[] {
   }));
 }
 
+const EFFECT_NAME_SET: ReadonlySet<string> = new Set<string>(EFFECT_NAMES);
+
 export function isEffectName(value: string): value is EffectName {
-  return (EFFECT_NAMES as readonly string[]).includes(value);
+  return EFFECT_NAME_SET.has(value);
 }
 
 export function defaultFramesFor(effect: EffectName): number {
@@ -141,7 +168,7 @@ export function resolveEffectOptions(
 ): ResolvedEffectOptions {
   if (!isEffectName(effect as string)) {
     throw new RangeError(
-      `Unknown effect "${String(effect)}". Expected one of: ${EFFECT_NAMES.join(', ')}.`,
+      `Unknown effect "${String(effect)}". Expected one of ${EFFECT_NAMES.length} built-in effects; use --list or listEffects() to list them.`,
     );
   }
   return resolveOptionsFor(effect, EFFECT_META[effect].defaultFrames, options);

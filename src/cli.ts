@@ -214,7 +214,9 @@ function parseFacingOption(raw: string): FacingDirection {
 function parseEffectName(raw: string): EffectName {
   const value = raw.trim().toLowerCase();
   if (!isEffectName(value)) {
-    throw new Error(`Unknown effect "${raw}". Expected one of: ${EFFECT_NAMES.join(', ')}.`);
+    throw new Error(
+      `Unknown effect "${raw}". Expected one of ${EFFECT_NAMES.length} built-in effects; use --list or listEffects() to list them.`,
+    );
   }
   return value;
 }
@@ -388,10 +390,10 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
   program
     .name('vfx-forge')
     .description(
-      'Bake seeded, palette-locked pixel-art VFX sprite sheets for games — explosions, slashes, lightning, beams, flames, smoke, sparks, heals, and more — in one offline pass.',
+      'Bake seeded, palette-locked pixel-art VFX sprite sheets for games — 300 built-in effects: 12 classics plus 16 themes x 18 forms (fire, ice, storm, shadow, and more) — in one offline pass.',
     )
     .version(VERSION, '-V, --version', 'output the version number')
-    .argument('[effects...]', 'effect name(s) to generate, e.g. explosion slash')
+    .argument('[effects...]', 'effect name(s) to generate, e.g. explosion ice-nova fire-beam')
     .option('--list', 'list every built-in effect with its default frames and params', false)
     .option('-o, --output <dir>', 'output directory (required for multiple effects)')
     .option('--seed <n>', 'seed for the deterministic RNG (default 1)')
@@ -405,10 +407,10 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
     .option('--columns <n>', 'number of columns on the output sheet (default ceil(sqrt(frames)))')
     .option('--padding <n>', 'transparent padding between packed cells', '0')
     .option('--format <format>', 'metadata format: phaser, godot, aseprite, or unity', 'phaser')
-    .option('--direction <direction>', 'slash and beam only: horizontal, vertical, or diagonal')
+    .option('--direction <direction>', 'slash, beam, and trail (plus themed variants): horizontal, vertical, or diagonal')
     .option('--facing <facing>', 'muzzle-flash only: right, left, up, or down')
-    .option('--shape <shape>', 'shockwave only: ring or ground')
-    .option('--strikes <n>', `lightning only: parallel bolts per frame, 1-${MAX_STRIKES}`)
+    .option('--shape <shape>', 'shockwave and themed wave: ring or ground')
+    .option('--strikes <n>', `lightning and themed chain: parallel bolts per frame, 1-${MAX_STRIKES}`)
     .option('--pngs', 'also write each final frame to frames/<name>.png', false)
     .option('--json', 'print a machine-readable JSON summary to stdout', false)
     .configureOutput({ writeOut, writeErr })
@@ -433,14 +435,20 @@ Examples:
   $ vfx-forge explosion hit-flash debris -o ./vfx-out --palette pico8
   $ vfx-forge flame smoke-puff spark-burst heal -o ./vfx-out --palette pico8
 
+  # Themed effects: any <theme>-<form> pair, e.g. ice-nova or shadow-vortex
+  $ vfx-forge ice-nova --palette pico8 --pngs
+  $ vfx-forge fire-beam --direction diagonal --scale 2
+  $ vfx-forge storm-chain --strikes 3 -o ./out
+  $ vfx-forge gold-trail --direction vertical --palette sweetie16
+
   # List the built-in effects
   $ vfx-forge --list
 
 Per-effect options:
-  --direction <horizontal|vertical|diagonal>   slash and beam orientation (default horizontal)
+  --direction <horizontal|vertical|diagonal>   slash, beam, trail, and themed variants (default horizontal)
   --facing <right|left|up|down>                muzzle-flash firing direction (default right)
-  --shape <ring|ground>                        shockwave ring or ground ellipse (default ring)
-  --strikes <1-4>                              lightning bolts drawn per frame (default 1)
+  --shape <ring|ground>                        shockwave and themed wave ring or ground ellipse (default ring)
+  --strikes <1-4>                              lightning and themed chain bolts drawn per frame (default 1)
 
 Without -o, a single effect writes to ./<effect>-<seed>/ in the current directory.`,
     )

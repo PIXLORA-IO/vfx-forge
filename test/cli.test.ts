@@ -91,6 +91,12 @@ describe('version and help', () => {
       '--json',
       'Examples:',
       'Per-effect options:',
+      'built-in effects: 12 classics plus 16 themes x 18 forms',
+      'ice-nova',
+      'fire-beam',
+      '--direction <horizontal|vertical|diagonal>',
+      '--shape <ring|ground>',
+      '--strikes <1-4>',
     ]) {
       expect(result.stdout).toContain(snippet);
     }
@@ -102,20 +108,55 @@ describe('--list', () => {
     const result = await run(['--list'], freshDir());
     expect(result.code).toBe(0);
     expect(result.stderr).toBe('');
-    expect(result.stdout.trimEnd().split('\n')).toEqual([
-      'explosion     default  8 frames  Seeded fireball with a white-hot core, cooling smoke, and flying sparks.',
-      'hit-flash     default  4 frames  Instant impact star with four long cardinal spikes and short diagonals.',
-      'shockwave     default  6 frames  Expanding energy ring that thins, breaks apart, and dithers away. [params: shape]',
-      'slash         default  6 frames  Crescent blade sweep with a hot leading edge and a thinning tail. [params: direction]',
-      'lightning     default  4 frames  Jagged procedural bolt with a dithered glow halo and branches. [params: strikes]',
-      'debris        default  6 frames  Tumbling rock and ember chunks thrown outward along gravity arcs.',
-      'muzzle-flash  default  5 frames  Directional gun-tip flash with a long forward spike, side prongs, and sparks. [params: facing]',
-      'beam          default  5 frames  Energy beam with a white-hot core, pale halo, and pulsing dithered glow. [params: direction]',
-      'flame         default  8 frames  Anchored flame with swaying tongues and rising embers that burns down.',
-      'spark-burst   default  6 frames  Radial spray of hot streak sparks bursting outward from a central pop.',
-      'smoke-puff    default  7 frames  Billowing smoke cluster that swells, drifts upward, and dissolves.',
-      'heal          default  7 frames  Rising plus-shaped sparkles over a soft ground ring that dithers away.',
+    const lines = result.stdout.trimEnd().split('\n');
+    expect(lines).toHaveLength(300);
+    expect(lines.slice(0, 12)).toEqual([
+      'explosion       default  8 frames  Seeded fireball with a white-hot core, cooling smoke, and flying sparks.',
+      'hit-flash       default  4 frames  Instant impact star with four long cardinal spikes and short diagonals.',
+      'shockwave       default  6 frames  Expanding energy ring that thins, breaks apart, and dithers away. [params: shape]',
+      'slash           default  6 frames  Crescent blade sweep with a hot leading edge and a thinning tail. [params: direction]',
+      'lightning       default  4 frames  Jagged procedural bolt with a dithered glow halo and branches. [params: strikes]',
+      'debris          default  6 frames  Tumbling rock and ember chunks thrown outward along gravity arcs.',
+      'muzzle-flash    default  5 frames  Directional gun-tip flash with a long forward spike, side prongs, and sparks. [params: facing]',
+      'beam            default  5 frames  Energy beam with a white-hot core, pale halo, and pulsing dithered glow. [params: direction]',
+      'flame           default  8 frames  Anchored flame with swaying tongues and rising embers that burns down.',
+      'spark-burst     default  6 frames  Radial spray of hot streak sparks bursting outward from a central pop.',
+      'smoke-puff      default  7 frames  Billowing smoke cluster that swells, drifts upward, and dissolves.',
+      'heal            default  7 frames  Rising plus-shaped sparkles over a soft ground ring that dithers away.',
     ]);
+    expect(lines[12]).toBe(
+      'fire-burst      default  6 frames  Fire burst: radial streaks bursting outward from a central pop.',
+    );
+    expect(lines[13]).toBe(
+      'fire-nova       default  6 frames  Fire nova: expanding energy ring with a shrinking core flash and a dithered echo.',
+    );
+    expect(lines[14]).toBe(
+      'fire-wave       default  6 frames  Fire wave: expanding shockwave that thins, cracks, and dithers away. [params: shape]',
+    );
+    expect(lines[15]).toBe(
+      'fire-beam       default  5 frames  Fire beam: focused beam with a bright core, halo, and pulsing dithered glow. [params: direction]',
+    );
+    expect(lines[80]).toBe(
+      'storm-chain     default  4 frames  Storm chain: branching arcs of energy cracking outward from the center. [params: strikes]',
+    );
+    expect(lines[148]).toBe(
+      'shadow-vortex   default  7 frames  Shadow vortex: spiral arms of particles swirling into a glowing eye.',
+    );
+    expect(lines[225]).toBe(
+      'gold-trail      default  5 frames  Gold trail: directional comet head dragging a tapering, sparking trail. [params: direction]',
+    );
+    expect(lines[299]).toBe(
+      'wind-shatter    default  6 frames  Wind shatter: ring that cracks into drifting arc fragments and dithers apart.',
+    );
+
+    const effects = listEffects();
+    for (const [index, line] of lines.entries()) {
+      const effect = effects[index]!;
+      const params = effect.params.length > 0 ? ` [params: ${effect.params.join(', ')}]` : '';
+      expect(line).toBe(
+        `${effect.name.padEnd(14)}  default ${String(effect.defaultFrames).padStart(2)} frames  ${effect.summary}${params}`,
+      );
+    }
   });
 
   it('prints a JSON summary with --json', async () => {
@@ -269,6 +310,65 @@ describe('single effect generation', () => {
     expect(result.stdout).toContain('palette pico8 (16 colors)');
     expect(result.stdout).toContain('sheet 144x96');
     expect(result.stdout).toContain(`Wrote ${path.join('out', 'slash', 'sheet.png')}`);
+  });
+
+  it('generates themed effects end to end with per-effect options', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['ice-nova', '--seed', '5', '--palette', 'pico8', '--pngs', '-o', 'ice', '--json'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const output = parseJson<GenerateSummary>(result.stdout).outputs[0]!;
+    expect(output.effect).toBe('ice-nova');
+    const expected = generateEffect('ice-nova', { seed: 5, palette: 'pico8' });
+    const outDir = path.join(cwd, 'ice');
+    expect(output.outputDir).toBe(outDir);
+    expect(output.palette?.name).toBe('pico8');
+    expect(readManifest(outDir)).toEqual(expected.manifest);
+    expect(parseJson<unknown>(readFileSync(path.join(outDir, 'sheet.json'), 'utf8'))).toEqual(
+      expected.metadata,
+    );
+    expect(imagesEqual(readPngFile(output.sheet), expected.sheet)).toBe(true);
+    const framesDir = path.join(outDir, 'frames');
+    expect(output.framesDir).toBe(framesDir);
+    expect(output.frames.map((frame) => frame.name)).toEqual(
+      expected.manifest.frames.map((frame) => frame.name),
+    );
+    expected.frames.forEach((frame, index) => {
+      const written = readPngFile(path.join(framesDir, `${output.frames[index]!.name}.png`));
+      expect(imagesEqual(written, frame)).toBe(true);
+    });
+
+    const beamCwd = freshDir();
+    const beamResult = await run(
+      ['fire-beam', '--seed', '4', '--direction', 'diagonal', '--strikes', '2', '-o', 'beam', '--json'],
+      beamCwd,
+    );
+    expect(beamResult.code).toBe(0);
+    expect(beamResult.stderr).toBe('');
+    const beamOutput = parseJson<GenerateSummary>(beamResult.stdout).outputs[0]!;
+    expect(beamOutput.effect).toBe('fire-beam');
+    expect(beamOutput.settings).toMatchObject({ direction: 'diagonal', strikes: 2 });
+    expect(readManifest(beamOutput.outputDir)).toEqual(
+      generateEffect('fire-beam', { seed: 4, direction: 'diagonal', strikes: 2 }).manifest,
+    );
+
+    const chainCwd = freshDir();
+    const chainResult = await run(
+      ['storm-chain', '--seed', '6', '--strikes', '3', '--json'],
+      chainCwd,
+    );
+    expect(chainResult.code).toBe(0);
+    expect(chainResult.stderr).toBe('');
+    const chainOutput = parseJson<GenerateSummary>(chainResult.stdout).outputs[0]!;
+    expect(chainOutput.effect).toBe('storm-chain');
+    expect(chainOutput.settings.strikes).toBe(3);
+    expect(readManifest(chainOutput.outputDir)).toEqual(
+      generateEffect('storm-chain', { seed: 6, strikes: 3 }).manifest,
+    );
   });
 
   it('forwards --facing to muzzle-flash and --direction to beam', async () => {
@@ -552,7 +652,7 @@ describe('validation errors', () => {
     {
       args: ['nuke'],
       error:
-        'Unknown effect "nuke". Expected one of: explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, heal.',
+        'Unknown effect "nuke". Expected one of 300 built-in effects; use --list or listEffects() to list them.',
     },
     { args: ['explosion', '--size', '4'], error: 'Invalid --size "4": expected an integer between 8 and 128.' },
     { args: ['explosion', '--size', '12.5'], error: 'Invalid --size "12.5": expected an integer between 8 and 128.' },
@@ -686,7 +786,7 @@ describe('JSON error envelope', () => {
     {
       args: ['nuke', '--json'],
       error:
-        'Unknown effect "nuke". Expected one of: explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, heal.',
+        'Unknown effect "nuke". Expected one of 300 built-in effects; use --list or listEffects() to list them.',
     },
     {
       args: ['explosion', '--size', '4', '--json'],
