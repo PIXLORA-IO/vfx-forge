@@ -1,0 +1,278 @@
+import { METADATA_FORMATS, isMetadataFormat, loadPalette } from 'pixel-snap';
+import {
+  EFFECT_NAMES,
+  FACING_DIRECTIONS,
+  SHOCKWAVE_SHAPES,
+  SLASH_DIRECTIONS,
+  type EffectDescriptor,
+  type EffectName,
+  type EffectOptions,
+  type ManifestSettings,
+  type Palette,
+  type ResolvedEffectOptions,
+} from '../types';
+
+export const DEFAULT_SEED = 1;
+export const DEFAULT_SIZE = 32;
+export const DEFAULT_FPS = 12;
+export const MIN_SIZE = 8;
+export const MAX_SIZE = 128;
+export const MIN_FRAMES = 1;
+export const MAX_FRAMES = 64;
+export const MAX_STRIKES = 4;
+export const MAX_COLORS = 65536;
+
+interface EffectMeta {
+  summary: string;
+  defaultFrames: number;
+  params: string[];
+}
+
+const EFFECT_META: Record<EffectName, EffectMeta> = {
+  explosion: {
+    summary: 'Seeded fireball with a white-hot core, cooling smoke, and flying sparks.',
+    defaultFrames: 8,
+    params: [],
+  },
+  'hit-flash': {
+    summary: 'Instant impact star with four long cardinal spikes and short diagonals.',
+    defaultFrames: 4,
+    params: [],
+  },
+  shockwave: {
+    summary: 'Expanding energy ring that thins, breaks apart, and dithers away.',
+    defaultFrames: 6,
+    params: ['shape'],
+  },
+  slash: {
+    summary: 'Crescent blade sweep with a hot leading edge and a thinning tail.',
+    defaultFrames: 6,
+    params: ['direction'],
+  },
+  lightning: {
+    summary: 'Jagged procedural bolt with a dithered glow halo and branches.',
+    defaultFrames: 4,
+    params: ['strikes'],
+  },
+  debris: {
+    summary: 'Tumbling rock and ember chunks thrown outward along gravity arcs.',
+    defaultFrames: 6,
+    params: [],
+  },
+  'muzzle-flash': {
+    summary: 'Directional gun-tip flash with a long forward spike, side prongs, and sparks.',
+    defaultFrames: 5,
+    params: ['facing'],
+  },
+  beam: {
+    summary: 'Energy beam with a white-hot core, pale halo, and pulsing dithered glow.',
+    defaultFrames: 5,
+    params: ['direction'],
+  },
+  flame: {
+    summary: 'Anchored flame with swaying tongues and rising embers that burns down.',
+    defaultFrames: 8,
+    params: [],
+  },
+  'spark-burst': {
+    summary: 'Radial spray of hot streak sparks bursting outward from a central pop.',
+    defaultFrames: 6,
+    params: [],
+  },
+  'smoke-puff': {
+    summary: 'Billowing smoke cluster that swells, drifts upward, and dissolves.',
+    defaultFrames: 7,
+    params: [],
+  },
+  heal: {
+    summary: 'Rising plus-shaped sparkles over a soft ground ring that dithers away.',
+    defaultFrames: 7,
+    params: [],
+  },
+};
+
+export const EFFECT_DESCRIPTORS: readonly EffectDescriptor[] = Object.freeze(
+  EFFECT_NAMES.map((name) => ({
+    name,
+    summary: EFFECT_META[name].summary,
+    defaultFrames: EFFECT_META[name].defaultFrames,
+    params: [...EFFECT_META[name].params],
+  })),
+);
+
+/** Returns a copy of the effect catalog (name, summary, default frames, params). */
+export function listEffects(): EffectDescriptor[] {
+  return EFFECT_DESCRIPTORS.map((descriptor) => ({
+    ...descriptor,
+    params: [...descriptor.params],
+  }));
+}
+
+export function isEffectName(value: string): value is EffectName {
+  return (EFFECT_NAMES as readonly string[]).includes(value);
+}
+
+export function defaultFramesFor(effect: EffectName): number {
+  return EFFECT_META[effect].defaultFrames;
+}
+
+function assertInteger(
+  value: number,
+  name: string,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    const range = max === Number.MAX_SAFE_INTEGER ? `>= ${min}` : `between ${min} and ${max}`;
+    throw new RangeError(`${name} must be an integer ${range} (received ${String(value)}).`);
+  }
+  return value;
+}
+
+/**
+ * Validates and normalizes every effect option up front — including options
+ * the selected effect does not use — so typos never pass silently. Palette
+ * sources are resolved here too, so an unknown palette name or missing file
+ * fails before any pixels are rendered.
+ */
+export function resolveEffectOptions(
+  effect: EffectName,
+  options: EffectOptions = {},
+): ResolvedEffectOptions {
+  if (!isEffectName(effect as string)) {
+    throw new RangeError(
+      `Unknown effect "${String(effect)}". Expected one of: ${EFFECT_NAMES.join(', ')}.`,
+    );
+  }
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('options must be an object.');
+  }
+  const meta = EFFECT_META[effect];
+
+  const seed = assertInteger(options.seed ?? DEFAULT_SEED, 'seed', 0, 0xffffffff);
+  const size = assertInteger(options.size ?? DEFAULT_SIZE, 'size', MIN_SIZE, MAX_SIZE);
+  const frames = assertInteger(options.frames ?? meta.defaultFrames, 'frames', MIN_FRAMES, MAX_FRAMES);
+
+  const fps = options.fps ?? DEFAULT_FPS;
+  if (typeof fps !== 'number' || !Number.isFinite(fps) || fps <= 0) {
+    throw new RangeError(`fps must be a positive number (received ${String(options.fps)}).`);
+  }
+
+  const metric = options.metric ?? 'euclidean';
+  if (metric !== 'euclidean' && metric !== 'perceptual') {
+    throw new RangeError(
+      `metric must be "euclidean" or "perceptual" (received ${String(options.metric)}).`,
+    );
+  }
+
+  if (options.palette !== undefined && options.colors !== undefined) {
+    throw new Error('Specify either "colors" or "palette", not both.');
+  }
+
+  let palette: string | Palette | null = null;
+  let colors: number | null = null;
+  if (options.colors !== undefined) {
+    colors = assertInteger(options.colors, 'colors', 1, MAX_COLORS);
+  }
+  if (options.palette !== undefined) {
+    if (typeof options.palette === 'string') {
+      if (options.palette.trim().length === 0) {
+        throw new Error('Palette source must not be empty.');
+      }
+      loadPalette(options.palette);
+      palette = options.palette.trim();
+    } else if (options.palette !== null && typeof options.palette === 'object') {
+      loadPalette(options.palette);
+      palette = options.palette;
+    } else {
+      throw new TypeError(
+        'palette must be a palette name, a .hex/.gpl file path, or an inline Palette object.',
+      );
+    }
+  }
+
+  const scale = assertInteger(options.scale ?? 1, 'scale', 1);
+  const padding = assertInteger(options.padding ?? 0, 'padding', 0);
+  const columns =
+    options.columns === undefined
+      ? Math.ceil(Math.sqrt(frames))
+      : assertInteger(options.columns, 'columns', 1);
+  if (columns > frames) {
+    throw new RangeError(`columns (${columns}) cannot exceed the number of frames (${frames}).`);
+  }
+
+  const format = options.format ?? 'phaser';
+  if (!isMetadataFormat(format)) {
+    throw new RangeError(
+      `Unsupported metadata format "${String(format)}". Expected one of: ${METADATA_FORMATS.join(', ')}.`,
+    );
+  }
+
+  const direction = options.direction ?? 'horizontal';
+  if (!(SLASH_DIRECTIONS as readonly string[]).includes(direction)) {
+    throw new RangeError(
+      `direction must be one of: ${SLASH_DIRECTIONS.join(', ')} (received ${String(options.direction)}).`,
+    );
+  }
+
+  const facing = options.facing ?? 'right';
+  if (!(FACING_DIRECTIONS as readonly string[]).includes(facing)) {
+    throw new RangeError(
+      `facing must be one of: ${FACING_DIRECTIONS.join(', ')} (received ${String(options.facing)}).`,
+    );
+  }
+
+  const shape = options.shape ?? 'ring';
+  if (!(SHOCKWAVE_SHAPES as readonly string[]).includes(shape)) {
+    throw new RangeError(
+      `shape must be one of: ${SHOCKWAVE_SHAPES.join(', ')} (received ${String(options.shape)}).`,
+    );
+  }
+
+  const strikes = assertInteger(options.strikes ?? 1, 'strikes', 1, MAX_STRIKES);
+
+  return {
+    effect,
+    seed,
+    size,
+    frames,
+    fps,
+    palette,
+    colors,
+    metric,
+    scale,
+    columns,
+    padding,
+    format,
+    direction,
+    facing,
+    shape,
+    strikes,
+  };
+}
+
+/** Converts resolved options into the JSON-friendly settings block for manifests. */
+export function settingsFromResolved(resolved: ResolvedEffectOptions): ManifestSettings {
+  return {
+    seed: resolved.seed,
+    size: resolved.size,
+    frames: resolved.frames,
+    fps: resolved.fps,
+    palette:
+      resolved.palette === null
+        ? null
+        : typeof resolved.palette === 'string'
+          ? resolved.palette
+          : resolved.palette.name,
+    colors: resolved.colors,
+    metric: resolved.metric,
+    scale: resolved.scale,
+    columns: resolved.columns,
+    padding: resolved.padding,
+    format: resolved.format,
+    direction: resolved.direction,
+    facing: resolved.facing,
+    shape: resolved.shape,
+    strikes: resolved.strikes,
+  };
+}

@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="160" viewBox="0 0 760 160" role="img" aria-label="vfx-forge">
+  <defs>
+    <radialGradient id="glowWarm" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ff9a2e" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#ffb224" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowCool" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ff6a00" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect x="0.75" y="0.75" width="758.5" height="158.5" rx="22" fill="#0d1117" stroke="#30363d" stroke-width="1.5" />
+
+  <circle cx="196" cy="72" r="62" fill="url(#glowWarm)" />
+  <circle cx="190" cy="100" r="58" fill="url(#glowCool)" />
+
+  <!-- Pixel explosion burst with detached sparks -->
+  <g shape-rendering="crispEdges">
+    <!-- detached sparks -->
+    <rect x="262" y="26" width="8" height="8" fill="#ffe066" />
+    <rect x="110" y="104" width="6" height="6" fill="#ffb020" />
+    <rect x="268" y="112" width="6" height="6" fill="#f26522" />
+
+    <!-- top ray -->
+    <rect x="185" y="25" width="10" height="10" fill="#f26522" />
+    <rect x="185" y="35" width="10" height="10" fill="#ffb020" />
+    <rect x="155" y="35" width="10" height="10" fill="#b32424" />
+    <rect x="215" y="35" width="10" height="10" fill="#b32424" />
+
+    <!-- upper shoulders -->
+    <rect x="165" y="45" width="10" height="10" fill="#f26522" />
+    <rect x="175" y="45" width="10" height="10" fill="#f26522" />
+    <rect x="185" y="45" width="10" height="10" fill="#ffb020" />
+    <rect x="195" y="45" width="10" height="10" fill="#f26522" />
+    <rect x="205" y="45" width="10" height="10" fill="#f26522" />
+
+    <!-- upper fireball -->
+    <rect x="145" y="55" width="10" height="10" fill="#b32424" />
+    <rect x="155" y="55" width="10" height="10" fill="#f26522" />
+    <rect x="165" y="55" width="10" height="10" fill="#ffb020" />
+    <rect x="175" y="55" width="10" height="10" fill="#ffe066" />
+    <rect x="185" y="55" width="10" height="10" fill="#ffe066" />
+    <rect x="195" y="55" width="10" height="10" fill="#ffe066" />
+    <rect x="205" y="55" width="10" height="10" fill="#ffb020" />
+    <rect x="215" y="55" width="10" height="10" fill="#f26522" />
+    <rect x="225" y="55" width="10" height="10" fill="#b32424" />
+
+    <!-- core row -->
+    <rect x="145" y="65" width="10" height="10" fill="#f26522" />
+    <rect x="155" y="65" width="10" height="10" fill="#ffb020" />
+    <rect x="165" y="65" width="10" height="10" fill="#ffe066" />
+    <rect x="175" y="65" width="10" height="10" fill="#fff8dc" />
+    <rect x="185" y="65" width="10" height="10" fill="#fff8dc" />
+    <rect x="195" y="65" width="10" height="10" fill="#fff8dc" />
+    <rect x="205" y="65" width="10" height="10" fill="#ffe066" />
+    <rect x="215" y="65" width="10" height="10" fill="#ffb020" />
+    <rect x="225" y="65" width="10" height="10" fill="#f26522" />
+
+    <!-- horizontal streak -->
+    <rect x="125" y="75" width="10" height="10" fill="#f26522" />
+    <rect x="135" y="75" width="10" height="10" fill="#ffb020" />
+    <rect x="145" y="75" width="10" height="10" fill="#ffb020" />
+    <rect x="155" y="75" width="10" height="10" fill="#ffe066" />
+    <rect x="165" y="75" width="10" height="10" fill="#fff8dc" />
+    <rect x="175" y="75" width="10" height="10" fill="#fff8dc" />
+    <rect x="185" y="75" width="10" height="10" fill="#fff8dc" />
+    <rect x="195" y="75" width="10" height="10" fill="#fff8dc" />
+    <rect x="205" y="75" width="10" height="10" fill="#fff8dc" />
+    <rect x="215" y="75" width="10" height="10" fill="#ffe066" />
+    <rect x="225" y="75" width="10" height="10" fill="#ffb020" />
+    <rect x="235" y="75" width="10" height="10" fill="#ffb020" />
+    <rect x="245" y="75" width="10" height="10" fill="#f26522" />
+
+    <!-- lower fireball -->
+    <rect x="145" y="85" width="10" height="10" fill="#f26522" />
+    <rect x="155" y="85" width="10" height="10" fill="#ffb020" />
+    <rect x="165" y="85" width="10" height="10" fill="#ffe066" />
+    <rect x="175" y="85" width="10" height="10" fill="#fff8dc" />
+    <rect x="185" y="85" width="10" height="10" fill="#fff8dc" />
+    <rect x="195" y="85" width="10" height="10" fill="#fff8dc" />
+    <rect x="205" y="85" width="10" height="10" fill="#ffe066" />
+    <rect x="215" y="85" width="10" height="10" fill="#ffb020" />
+    <rect x="225" y="85" width="10" height="10" fill="#f26522" />
+
+    <!-- lower shoulders -->
+    <rect x="145" y="95" width="10" height="10" fill="#b32424" />
+    <rect x="155" y="95" width="10" height="10" fill="#f26522" />
+    <rect x="165" y="95" width="10" height="10" fill="#ffb020" />
+    <rect x="175" y="95" width="10" height="10" fill="#ffe066" />
+    <rect x="185" y="95" width="10" height="10" fill="#ffe066" />
+    <rect x="195" y="95" width="10" height="10" fill="#ffe066" />
+    <rect x="205" y="95" width="10" height="10" fill="#ffb020" />
+    <rect x="215" y="95" width="10" height="10" fill="#f26522" />
+    <rect x="225" y="95" width="10" height="10" fill="#b32424" />
+
+    <!-- lower shoulders outer -->
+    <rect x="165" y="105" width="10" height="10" fill="#f26522" />
+    <rect x="175" y="105" width="10" height="10" fill="#f26522" />
+    <rect x="185" y="105" width="10" height="10" fill="#ffb020" />
+    <rect x="195" y="105" width="10" height="10" fill="#f26522" />
+    <rect x="205" y="105" width="10" height="10" fill="#f26522" />
+
+    <!-- bottom ray -->
+    <rect x="185" y="115" width="10" height="10" fill="#ffb020" />
+    <rect x="155" y="115" width="10" height="10" fill="#b32424" />
+    <rect x="215" y="115" width="10" height="10" fill="#b32424" />
+    <rect x="185" y="125" width="10" height="10" fill="#f26522" />
+  </g>
+
+  <text x="292" y="101" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="68" font-weight="800" letter-spacing="-1.5"><tspan fill="#9aa4b2">vfx</tspan><tspan fill="#6e7681">-</tspan><tspan fill="#f0f6fc">forge</tspan></text>
+</svg>

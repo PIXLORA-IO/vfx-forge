@@ -1,0 +1,518 @@
+#!/usr/bin/env node
+import { Command, CommanderError } from 'commander';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
+import {
+  BUILTIN_PALETTE_NAMES,
+  METADATA_FORMATS,
+  isMetadataFormat,
+  type MetadataFormat,
+} from 'pixel-snap';
+import {
+  EFFECT_NAMES,
+  FACING_DIRECTIONS,
+  MAX_COLORS,
+  MAX_FRAMES,
+  MAX_SIZE,
+  MAX_STRIKES,
+  MIN_FRAMES,
+  MIN_SIZE,
+  SHOCKWAVE_SHAPES,
+  SLASH_DIRECTIONS,
+  VERSION,
+  generateEffect,
+  isEffectName,
+  listEffects,
+  resolveEffectOptions,
+} from './index';
+import type {
+  EffectDescriptor,
+  EffectName,
+  EffectOptions,
+  FacingDirection,
+  ManifestPalette,
+  ManifestSettings,
+  ShockwaveShape,
+  SlashDirection,
+} from './index';
+import { writeEffectOutput } from './io/output';
+
+export interface CliIO {
+  writeStdout?: (chunk: string) => void;
+  writeStderr?: (chunk: string) => void;
+  cwd?: string;
+}
+
+export interface FrameOutputSummary {
+  index: number;
+  name: string;
+  opaquePixels: number;
+  file: string | null;
+}
+
+export interface EffectOutputSummary {
+  effect: EffectName;
+  outputDir: string;
+  sheet: string;
+  metadata: string;
+  manifest: string;
+  framesDir: string | null;
+  settings: ManifestSettings;
+  palette: ManifestPalette | null;
+  layout: {
+    width: number;
+    height: number;
+    columns: number;
+    rows: number;
+    cellWidth: number;
+    cellHeight: number;
+  };
+  frameDurationMs: number;
+  durationMs: number;
+  count: number;
+  colors: number;
+  peakFrame: number;
+  frames: FrameOutputSummary[];
+}
+
+export interface GenerateSummary {
+  ok: true;
+  command: 'generate';
+  outputs: EffectOutputSummary[];
+}
+
+export interface ListSummary {
+  ok: true;
+  command: 'list';
+  effects: EffectDescriptor[];
+}
+
+interface CommandOptions {
+  list: boolean;
+  output?: string;
+  seed?: string;
+  size?: string;
+  frames?: string;
+  fps?: string;
+  palette?: string;
+  colors?: string;
+  metric: string;
+  scale: string;
+  columns?: string;
+  padding: string;
+  format: string;
+  direction?: string;
+  facing?: string;
+  shape?: string;
+  strikes?: string;
+  pngs: boolean;
+  json: boolean;
+}
+
+interface RunContext {
+  cwd: string;
+  log: (message: string) => void;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function displayPath(target: string, cwd: string): string {
+  const relative = path.relative(cwd, target);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    return relative || '.';
+  }
+  return relative;
+}
+
+function isDirectory(filePath: string): boolean {
+  try {
+    return statSync(filePath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Option parsing and validation
+// ---------------------------------------------------------------------------
+
+function rangeDescription(min: number, max: number): string {
+  return max === Number.MAX_SAFE_INTEGER ? `>= ${min}` : `between ${min} and ${max}`;
+}
+
+function parseIntegerOption(
+  raw: string,
+  flag: string,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
+  const trimmed = raw.trim();
+  const value = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(
+      `Invalid ${flag} "${raw}": expected an integer ${rangeDescription(min, max)}.`,
+    );
+  }
+  return value;
+}
+
+function parseFpsOption(raw: string): number {
+  const trimmed = raw.trim();
+  const value = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`Invalid --fps "${raw}": expected a number > 0.`);
+  }
+  return value;
+}
+
+function parseMetricOption(raw: string): 'euclidean' | 'perceptual' {
+  const value = raw.trim().toLowerCase();
+  if (value !== 'euclidean' && value !== 'perceptual') {
+    throw new Error(`Invalid --metric "${raw}": expected euclidean or perceptual.`);
+  }
+  return value;
+}
+
+function parseFormatOption(raw: string): MetadataFormat {
+  const value = raw.trim().toLowerCase();
+  if (!isMetadataFormat(value)) {
+    throw new Error(
+      `Invalid --format "${raw}": expected one of ${METADATA_FORMATS.join(', ')}.`,
+    );
+  }
+  return value;
+}
+
+function parseDirectionOption(raw: string): SlashDirection {
+  const value = raw.trim().toLowerCase();
+  if (!(SLASH_DIRECTIONS as readonly string[]).includes(value)) {
+    throw new Error(
+      `Invalid --direction "${raw}": expected one of ${SLASH_DIRECTIONS.join(', ')}.`,
+    );
+  }
+  return value as SlashDirection;
+}
+
+function parseShapeOption(raw: string): ShockwaveShape {
+  const value = raw.trim().toLowerCase();
+  if (!(SHOCKWAVE_SHAPES as readonly string[]).includes(value)) {
+    throw new Error(`Invalid --shape "${raw}": expected one of ${SHOCKWAVE_SHAPES.join(', ')}.`);
+  }
+  return value as ShockwaveShape;
+}
+
+function parseFacingOption(raw: string): FacingDirection {
+  const value = raw.trim().toLowerCase();
+  if (!(FACING_DIRECTIONS as readonly string[]).includes(value)) {
+    throw new Error(`Invalid --facing "${raw}": expected one of ${FACING_DIRECTIONS.join(', ')}.`);
+  }
+  return value as FacingDirection;
+}
+
+function parseEffectName(raw: string): EffectName {
+  const value = raw.trim().toLowerCase();
+  if (!isEffectName(value)) {
+    throw new Error(`Unknown effect "${raw}". Expected one of: ${EFFECT_NAMES.join(', ')}.`);
+  }
+  return value;
+}
+
+function resolvePaletteOption(raw: string, cwd: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Invalid --palette "": expected a palette name or a .hex/.gpl file path.');
+  }
+  if ((BUILTIN_PALETTE_NAMES as readonly string[]).includes(trimmed.toLowerCase())) {
+    return trimmed;
+  }
+  const candidate = path.resolve(cwd, trimmed);
+  if (existsSync(candidate) && statSync(candidate).isFile()) {
+    return candidate;
+  }
+  return trimmed;
+}
+
+function resolveOutputDirectory(rawOutput: string, cwd: string): string {
+  const absolute = path.resolve(cwd, rawOutput);
+  if (existsSync(absolute) ? !isDirectory(absolute) : /\.png$/i.test(rawOutput.trim())) {
+    throw new Error(`Output must be a directory (received "${rawOutput}").`);
+  }
+  return absolute;
+}
+
+function assertDirectoryTarget(directory: string, cwd: string): void {
+  if (existsSync(directory) && !isDirectory(directory)) {
+    throw new Error(`Output path "${displayPath(directory, cwd)}" exists and is not a directory.`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Generate command
+// ---------------------------------------------------------------------------
+
+function buildEffectOptions(opts: CommandOptions, cwd: string): EffectOptions {
+  const options: EffectOptions = {
+    metric: parseMetricOption(opts.metric),
+    scale: parseIntegerOption(opts.scale, '--scale', 1),
+    padding: parseIntegerOption(opts.padding, '--padding', 0),
+    format: parseFormatOption(opts.format),
+  };
+  if (opts.seed !== undefined) options.seed = parseIntegerOption(opts.seed, '--seed', 0, 0xffffffff);
+  if (opts.size !== undefined) options.size = parseIntegerOption(opts.size, '--size', MIN_SIZE, MAX_SIZE);
+  if (opts.frames !== undefined) {
+    options.frames = parseIntegerOption(opts.frames, '--frames', MIN_FRAMES, MAX_FRAMES);
+  }
+  if (opts.fps !== undefined) options.fps = parseFpsOption(opts.fps);
+  if (opts.colors !== undefined) options.colors = parseIntegerOption(opts.colors, '--colors', 1, MAX_COLORS);
+  if (opts.palette !== undefined) options.palette = resolvePaletteOption(opts.palette, cwd);
+  if (opts.columns !== undefined) options.columns = parseIntegerOption(opts.columns, '--columns', 1);
+  if (opts.direction !== undefined) options.direction = parseDirectionOption(opts.direction);
+  if (opts.facing !== undefined) options.facing = parseFacingOption(opts.facing);
+  if (opts.shape !== undefined) options.shape = parseShapeOption(opts.shape);
+  if (opts.strikes !== undefined) options.strikes = parseIntegerOption(opts.strikes, '--strikes', 1, MAX_STRIKES);
+  return options;
+}
+
+function runGenerate(rawEffects: string[], opts: CommandOptions, ctx: RunContext): GenerateSummary {
+  const effects: EffectName[] = [];
+  for (const raw of rawEffects) {
+    const name = parseEffectName(raw);
+    if (!effects.includes(name)) effects.push(name);
+  }
+  if (effects.length === 0) {
+    throw new Error('Specify at least one effect to generate, or use --list to see every effect.');
+  }
+
+  const options = buildEffectOptions(opts, ctx.cwd);
+  // Full validation (including palette sources and unused per-effect options) runs before any writes.
+  const seed = resolveEffectOptions(effects[0] as EffectName, options).seed;
+
+  const jobs: Array<{ effect: EffectName; outputDir: string }> = [];
+  if (effects.length === 1) {
+    const effect = effects[0] as EffectName;
+    const outputDir =
+      opts.output === undefined
+        ? path.join(ctx.cwd, `${effect}-${seed}`)
+        : resolveOutputDirectory(opts.output, ctx.cwd);
+    assertDirectoryTarget(outputDir, ctx.cwd);
+    jobs.push({ effect, outputDir });
+  } else {
+    if (opts.output === undefined) {
+      throw new Error('An output directory is required when generating multiple effects (use -o <dir>).');
+    }
+    const outputRoot = resolveOutputDirectory(opts.output, ctx.cwd);
+    assertDirectoryTarget(outputRoot, ctx.cwd);
+    for (const effect of effects) {
+      const outputDir = path.join(outputRoot, `${effect}-${seed}`);
+      assertDirectoryTarget(outputDir, ctx.cwd);
+      jobs.push({ effect, outputDir });
+    }
+  }
+
+  const outputs: EffectOutputSummary[] = [];
+  for (const job of jobs) {
+    const result = generateEffect(job.effect, options);
+    const written = writeEffectOutput(result, job.outputDir, { pngs: Boolean(opts.pngs) });
+
+    const frameSummaries: FrameOutputSummary[] = result.manifest.frames.map((frame) => ({
+      index: frame.index,
+      name: frame.name,
+      opaquePixels: frame.opaquePixels,
+      file: written.framesDir === null ? null : path.join(written.framesDir, `${frame.name}.png`),
+    }));
+
+    const paletteLabel =
+      result.manifest.palette === null
+        ? 'no palette lock'
+        : `palette ${result.manifest.palette.name} (${result.manifest.palette.colors.length} colors)`;
+    ctx.log(
+      `${job.effect} -> ${displayPath(job.outputDir, ctx.cwd)}: ${result.info.count} frame${result.info.count === 1 ? '' : 's'} ` +
+        `(${result.info.width}x${result.info.height} px, ${result.manifest.frameDurationMs} ms/frame, ` +
+        `${result.info.colors} colors, ${paletteLabel}, sheet ${result.info.sheetWidth}x${result.info.sheetHeight})`,
+    );
+    ctx.log(`Wrote ${displayPath(written.sheet, ctx.cwd)}`);
+    ctx.log(`Wrote ${displayPath(written.metadata, ctx.cwd)} (${result.manifest.metadata.format} metadata)`);
+    ctx.log(`Wrote ${displayPath(written.manifest, ctx.cwd)}`);
+    if (written.framesDir !== null) {
+      ctx.log(
+        `Wrote ${displayPath(written.framesDir, ctx.cwd)}${path.sep} (${result.info.count} frame${result.info.count === 1 ? '' : 's'})`,
+      );
+    }
+
+    outputs.push({
+      effect: job.effect,
+      outputDir: job.outputDir,
+      sheet: written.sheet,
+      metadata: written.metadata,
+      manifest: written.manifest,
+      framesDir: written.framesDir,
+      settings: result.manifest.settings,
+      palette: result.manifest.palette,
+      layout: {
+        width: result.info.sheetWidth,
+        height: result.info.sheetHeight,
+        columns: result.info.columns,
+        rows: result.info.rows,
+        cellWidth: result.info.width,
+        cellHeight: result.info.height,
+      },
+      frameDurationMs: result.info.frameDurationMs,
+      durationMs: result.info.durationMs,
+      count: result.info.count,
+      colors: result.info.colors,
+      peakFrame: result.info.peakFrame,
+      frames: frameSummaries,
+    });
+  }
+
+  return { ok: true, command: 'generate', outputs };
+}
+
+// ---------------------------------------------------------------------------
+// CLI entry point
+// ---------------------------------------------------------------------------
+
+/**
+ * Runs the CLI programmatically. Returns the process exit code (0 success,
+ * 1 failure) and writes all output through the provided streams.
+ */
+export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
+  const writeOut = io.writeStdout ?? ((chunk: string) => { process.stdout.write(chunk); });
+  const writeErr = io.writeStderr ?? ((chunk: string) => { process.stderr.write(chunk); });
+  const cwd = io.cwd ?? process.cwd();
+  let jsonRequested = argv.includes('--json');
+
+  const program = new Command();
+  program
+    .name('vfx-forge')
+    .description(
+      'Bake seeded, palette-locked pixel-art VFX sprite sheets for games — explosions, slashes, lightning, beams, flames, smoke, sparks, heals, and more — in one offline pass.',
+    )
+    .version(VERSION, '-V, --version', 'output the version number')
+    .argument('[effects...]', 'effect name(s) to generate, e.g. explosion slash')
+    .option('--list', 'list every built-in effect with its default frames and params', false)
+    .option('-o, --output <dir>', 'output directory (required for multiple effects)')
+    .option('--seed <n>', 'seed for the deterministic RNG (default 1)')
+    .option('--size <n>', `square canvas edge in pixels, ${MIN_SIZE}-${MAX_SIZE} (default 32)`)
+    .option('--frames <n>', `number of animation frames, ${MIN_FRAMES}-${MAX_FRAMES} (default per effect)`)
+    .option('--fps <n>', 'frame rate used for frame durations, 1000 / fps ms (default 12)')
+    .option('-p, --palette <name|path>', 'lock colors to a built-in palette name or a .hex/.gpl file')
+    .option('-c, --colors <n>', 'quantize all frames to one shared Median-Cut palette of N colors')
+    .option('--metric <metric>', 'palette distance metric: euclidean or perceptual', 'euclidean')
+    .option('-s, --scale <n>', 'integer nearest-neighbor upscale applied after palette locking', '1')
+    .option('--columns <n>', 'number of columns on the output sheet (default ceil(sqrt(frames)))')
+    .option('--padding <n>', 'transparent padding between packed cells', '0')
+    .option('--format <format>', 'metadata format: phaser, godot, aseprite, or unity', 'phaser')
+    .option('--direction <direction>', 'slash and beam only: horizontal, vertical, or diagonal')
+    .option('--facing <facing>', 'muzzle-flash only: right, left, up, or down')
+    .option('--shape <shape>', 'shockwave only: ring or ground')
+    .option('--strikes <n>', `lightning only: parallel bolts per frame, 1-${MAX_STRIKES}`)
+    .option('--pngs', 'also write each final frame to frames/<name>.png', false)
+    .option('--json', 'print a machine-readable JSON summary to stdout', false)
+    .configureOutput({ writeOut, writeErr })
+    .addHelpText(
+      'after',
+      `
+Examples:
+  # Default 8-frame explosion with canonical colors, written to ./explosion-1/
+  $ vfx-forge explosion
+
+  # Palette-locked, 2x upscaled, Godot metadata into ./out/
+  $ vfx-forge explosion --seed 7 --size 32 --fps 12 --palette pico8 --scale 2 --format godot -o ./out
+
+  # Per-effect params: diagonal slash, ground shockwave, double lightning
+  $ vfx-forge slash --direction diagonal --palette sweetie16 --pngs
+  $ vfx-forge shockwave --shape ground --colors 8 --json
+  $ vfx-forge lightning --strikes 2 --size 40 -o ./out
+  $ vfx-forge muzzle-flash --facing left --palette pico8
+  $ vfx-forge beam --direction vertical --scale 2
+
+  # Several effects at once -> ./vfx-out/<effect>-<seed>/
+  $ vfx-forge explosion hit-flash debris -o ./vfx-out --palette pico8
+  $ vfx-forge flame smoke-puff spark-burst heal -o ./vfx-out --palette pico8
+
+  # List the built-in effects
+  $ vfx-forge --list
+
+Per-effect options:
+  --direction <horizontal|vertical|diagonal>   slash and beam orientation (default horizontal)
+  --facing <right|left|up|down>                muzzle-flash firing direction (default right)
+  --shape <ring|ground>                        shockwave ring or ground ellipse (default ring)
+  --strikes <1-4>                              lightning bolts drawn per frame (default 1)
+
+Without -o, a single effect writes to ./<effect>-<seed>/ in the current directory.`,
+    )
+    .exitOverride()
+    .action((rawEffects: string[], opts: CommandOptions) => {
+      jsonRequested = Boolean(opts.json);
+      if (opts.list) {
+        const summary: ListSummary = { ok: true, command: 'list', effects: listEffects() };
+        if (opts.json) {
+          writeOut(`${JSON.stringify(summary, null, 2)}\n`);
+          return;
+        }
+        const nameWidth = Math.max(...summary.effects.map((effect) => effect.name.length));
+        for (const effect of summary.effects) {
+          const params = effect.params.length > 0 ? ` [params: ${effect.params.join(', ')}]` : '';
+          writeOut(
+            `${effect.name.padEnd(nameWidth)}  default ${String(effect.defaultFrames).padStart(2)} frames  ${effect.summary}${params}\n`,
+          );
+        }
+        return;
+      }
+      const log = (message: string): void => {
+        if (!opts.json) writeOut(`${message}\n`);
+      };
+      const summary = runGenerate(rawEffects, opts, { cwd, log });
+      if (opts.json) {
+        writeOut(`${JSON.stringify(summary, null, 2)}\n`);
+      }
+    });
+
+  try {
+    await program.parseAsync(argv, { from: 'user' });
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      if (error.exitCode === 0) return 0;
+      // Commander already printed the diagnostic through writeErr.
+      return error.exitCode || 1;
+    }
+    const message = errorMessage(error);
+    if (jsonRequested) {
+      writeOut(`${JSON.stringify({ ok: false, error: message }, null, 2)}\n`);
+    } else {
+      writeErr(`vfx-forge: error: ${message}\n`);
+    }
+    return 1;
+  }
+
+  return 0;
+}
+
+function isDirectRun(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  let resolved = entry;
+  try {
+    resolved = realpathSync(entry);
+  } catch {
+    // Keep the original path when it cannot be resolved.
+  }
+  const entryName = path.basename(resolved).toLowerCase();
+  // Matches \`node dist/cli.js\`, \`npx vfx-forge\`, and npm bin symlinks (which
+  // resolve to cli.js on POSIX and remain named vfx-forge when copied).
+  return /^(?:cli\.(?:js|cjs|mjs|ts)|vfx-forge(?:\.(?:js|cjs|mjs))?)$/.test(entryName);
+}
+
+if (isDirectRun()) {
+  runCli(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      process.stderr.write(`vfx-forge: fatal: ${errorMessage(error)}\n`);
+      process.exitCode = 1;
+    });
+}

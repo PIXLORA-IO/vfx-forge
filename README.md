@@ -1,0 +1,670 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="vfx-forge" width="560" />
+</p>
+
+<h3 align="center">Bake seeded, palette-locked pixel-art VFX sprite sheets for games.</h3>
+
+<p align="center">
+  An open-source CLI and TypeScript library from <a href="https://pixlora.io.vn">PIXLORA</a>.<br />
+  Generate explosions, muzzle flashes, energy beams, flames, shockwaves, slashes, lightning bolts, smoke puffs, healing sparkles, and more as deterministic, frame-by-frame pixel-art sprite sheets with engine-ready metadata — in one offline pass.<br />
+  Pure JavaScript. Zero native dependencies. No external AI APIs.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat&labelColor=30363d" alt="License: MIT" /></a>
+  <a href="https://www.npmjs.com/package/vfx-forge"><img src="https://img.shields.io/npm/v/vfx-forge?style=flat&label=npm&labelColor=30363d&color=cb3837" alt="npm version" /></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D18-3fb950?style=flat&labelColor=30363d" alt="Node.js >= 18" /></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/dependencies-2-8b5cf6?style=flat&labelColor=30363d" alt="Dependencies: 2" /></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#demo">Demo</a> ·
+  <a href="#effect-catalog">Effects</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#cli-reference">CLI reference</a> ·
+  <a href="#library-usage">Library API</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
+
+---
+
+## Install
+
+Requires **Node.js 18 or newer**.
+
+```bash
+# Run the CLI without installing
+npx vfx-forge --help
+
+# Or install it globally
+npm install -g vfx-forge
+
+# Use it as a library in your project
+npm install vfx-forge
+```
+
+`vfx-forge` is part of the PIXLORA pixel-art toolchain: every effect is drawn procedurally from seeded math and canonical color ramps, then handed to [pixel-snap](https://github.com/PIXLORA-IO/pixel-snap) for palette locking, nearest-neighbor upscaling, sheet packing, and engine metadata. `pixel-snap` is included as a dependency and is pinned to an exact GitHub commit.
+
+## Quick start
+
+Bake the default 8-frame explosion in one command:
+
+```bash
+npx vfx-forge explosion
+# writes ./explosion-1/: sheet.png, sheet.json, manifest.json
+```
+
+Lock the colors to PICO-8, upscale 2x, and emit Godot metadata:
+
+```bash
+npx vfx-forge explosion --seed 7 --palette pico8 --scale 2 --format godot -o ./out
+```
+
+More examples:
+
+```bash
+# Per-effect params: diagonal slash, ground shockwave, double lightning, aimed muzzle flash
+npx vfx-forge slash --direction diagonal --palette sweetie16 --pngs
+npx vfx-forge shockwave --shape ground --colors 8 --json
+npx vfx-forge lightning --strikes 2 --size 40 -o ./out
+npx vfx-forge muzzle-flash --facing left --palette pico8
+npx vfx-forge beam --direction vertical --scale 2
+
+# Several effects at once -> ./vfx-out/<effect>-<seed>/
+npx vfx-forge explosion hit-flash debris -o ./vfx-out --palette pico8
+npx vfx-forge flame smoke-puff spark-burst heal -o ./vfx-out --palette pico8
+
+# List the built-in effects with their default frame counts and params
+npx vfx-forge --list
+
+# Use it from Node.js
+node -e "const { generateEffect, writeEffectOutput } = require('vfx-forge'); writeEffectOutput(generateEffect('explosion', { seed: 7, palette: 'pico8' }), 'out');"
+```
+
+## Demo
+
+All twelve built-in effects generated with the same settings — `seed: 7`, `size: 32`, `palette: "pico8"`, `scale: 2` (64 px cells), each at its default frame count — and composited on a `#0d1117` backdrop (564×836):
+
+<img src="assets/demo-sheet.png" alt="Contact sheet of the twelve built-in vfx-forge effects — explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, and heal — shown frame by frame on a dark background" width="564" />
+
+| Effect | Frames | Preview (564×88) |
+| :--- | :---: | :--- |
+| `explosion` | 8 | <img src="assets/demo-explosion.png" alt="Eight-frame pixel-art explosion: white-hot core expands, cools into dithered smoke, and breaks apart with flying sparks" width="520" /> |
+| `hit-flash` | 4 | <img src="assets/demo-hit-flash.png" alt="Four-frame pixel-art impact star with four long cardinal spikes and short diagonals that dissolve away" width="520" /> |
+| `shockwave` | 6 | <img src="assets/demo-shockwave.png" alt="Six-frame pixel-art energy ring that expands, thins, cracks into angular gaps, and dithers away" width="520" /> |
+| `slash` | 6 | <img src="assets/demo-slash.png" alt="Six-frame pixel-art crescent blade arc sweeping across with a hot leading edge and a thinning tail" width="520" /> |
+| `lightning` | 4 | <img src="assets/demo-lightning.png" alt="Four-frame pixel-art jagged lightning bolt with dithered glow halo and branches, ending in a sparse ghost" width="520" /> |
+| `debris` | 6 | <img src="assets/demo-debris.png" alt="Six-frame pixel-art burst of tumbling rock and ember chunks thrown outward along gravity arcs" width="520" /> |
+| `muzzle-flash` | 5 | <img src="assets/demo-muzzle-flash.png" alt="Five-frame pixel-art gun-tip flash with a white-hot core, long forward spike, two side prongs, and flying sparks that dissolve away" width="520" /> |
+| `beam` | 5 | <img src="assets/demo-beam.png" alt="Five-frame pixel-art energy beam with a white-hot core, pale halo, and pulsing dithered blue glow that breaks apart" width="520" /> |
+| `flame` | 8 | <img src="assets/demo-flame.png" alt="Eight-frame pixel-art anchored flame with swaying tongues and rising embers that burns down and dissolves" width="520" /> |
+| `spark-burst` | 6 | <img src="assets/demo-spark-burst.png" alt="Six-frame pixel-art radial spray of hot streak sparks bursting outward from a central pop" width="520" /> |
+| `smoke-puff` | 7 | <img src="assets/demo-smoke-puff.png" alt="Seven-frame pixel-art billowing smoke cluster that swells, drifts upward, and dissolves" width="520" /> |
+| `heal` | 7 | <img src="assets/demo-heal.png" alt="Seven-frame pixel-art healing effect with rising plus-shaped mint-green sparkles over a soft ground ring that dithers away" width="520" /> |
+
+- Every strip is the effect's default frame count (`explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7), padded to the same 8-column width so the previews line up with the overview sheet.
+- All frames are locked to the built-in `pico8` palette (16 colors); `scale: 2` enlarges each 32×32 logical frame to a 64×64 pixel-art cell, and the default `12` FPS gives `83 ms` frame durations.
+- The last frame of every effect except `lightning` is empty, and `lightning` ends on a sparse dither ghost, so playback cleanly returns to nothing when looping.
+- Because `pico8` has no green, `heal` previews in pale white-toned sparkles here; the canonical `HEAL_RAMP` greens show with no palette lock or a green-capable palette.
+- The demo images are documentation only. They were generated with `generateEffect(effect, { seed: 7, size: 32, palette: 'pico8', scale: 2 })`.
+
+## Effect catalog
+
+| Effect | Default frames | Per-effect param | What it draws |
+| --- | :---: | --- | --- |
+| `explosion` | 8 | — | Seeded fireball with a white-hot core, cooling smoke, and flying sparks. |
+| `hit-flash` | 4 | — | Instant impact star with four long cardinal spikes and short diagonals. |
+| `shockwave` | 6 | `shape`: `ring` (default) or `ground` | Expanding energy ring that thins, breaks apart, and dithers away. |
+| `slash` | 6 | `direction`: `horizontal` (default), `vertical`, or `diagonal` | Crescent blade sweep with a hot leading edge and a thinning tail. |
+| `lightning` | 4 | `strikes`: `1`–`4` (default `1`) | Jagged procedural bolt with a dithered glow halo and branches. |
+| `debris` | 6 | — | Tumbling rock and ember chunks thrown outward along gravity arcs. |
+| `muzzle-flash` | 5 | `facing`: `right` (default), `left`, `up`, or `down` | Directional gun-tip flash with a long forward spike, side prongs, and sparks. |
+| `beam` | 5 | `direction`: `horizontal` (default), `vertical`, or `diagonal` | Energy beam with a white-hot core, pale halo, and pulsing dithered glow. |
+| `flame` | 8 | — | Anchored flame with swaying tongues and rising embers that burns down. |
+| `spark-burst` | 6 | — | Radial spray of hot streak sparks bursting outward from a central pop. |
+| `smoke-puff` | 7 | — | Billowing smoke cluster that swells, drifts upward, and dissolves. |
+| `heal` | 7 | — | Rising plus-shaped sparkles over a soft ground ring that dithers away. |
+
+Every renderer draws each frame from normalized time `t = index / (frames - 1)` (`0` on the first frame, `1` on the last; a single-frame effect sits at `0.5`), seeded with `createRng(mixSeed(seed, salt))` plus stateless `hash2` for dissolve holes, dither patterns, and breakups.
+
+- **`explosion`** — three seeded lobes (`sin 3a`, `sin 5a`, `sin 9a`) wobble the fireball silhouette as the radius eases out (`easeOutCubic(t / 0.55)`) to `0.44 × size`. Fire bands cool tone by tone (`FIRE_RAMP`), the outer shell turns into checker-dithered smoke (`SMOKE_RAMP`), and hash-driven dissolve opens holes from the outside in. `5`–`12` sparks (`round(size / 3.5)`, clamped) fly outward on eased paths; at `size >= 40` early sparks get a second pixel. The last frame is empty.
+- **`hit-flash`** — an `easeOutCubic(t / 0.34)` pop followed by a fade: bright core (`FIRE_RAMP[0]`), four long cardinal spikes shaped `cos(4a)^7`, four short diagonals shaped `(-cos(4a))^11`, and hash dissolve as the flash fades. Seeded length, diagonal ratio, and core jitter vary the silhouette per seed. The last frame is empty.
+- **`shockwave`** — a ring centered on the canvas (`ring`) or a `0.48`-squashed ellipse anchored below center (`ground`). The radius eases outward to `0.44 × size`, the band thins as it grows, angular bins crack into gaps after `t = 0.3`, and hash fade erodes the ring. Colors come from `ENERGY_RAMP`. The last frame is empty.
+- **`slash`** — a crescent formed as the difference of two equal circles, rotated `0`, `π/2`, or `π/4` for `horizontal`, `vertical`, or `diagonal`. A sweeping angular window (`±1.5 rad` around the bulge) lets the head race ahead of the tail; thickness tapers with `sin(π q)^0.45`, the leading edge stays white (`SLASH_RAMP`), and the trailing tip dissolves with hash holes. The last frame is empty.
+- **`lightning`** — each full frame re-rolls its bolts from a frame-derived seed (`mixSeed(seed, index * 7919 + 17)`) for flicker. Bolts use midpoint displacement (5 iterations, `0.52` roughness) with a 1 px white core, a 1 px pale-cyan halo, and a checker-dithered outer glow (skipped on odd frames). `strikes > 1` fans parallel bolts across `size × 0.2` lanes with `1 / sqrt(strikes)` spread; single-strike bolts at `size >= 20` grow two branches. The final frame leaves a sparse dither ghost of the last bolt.
+- **`debris`** — `clamp(round(size / 3.2), 5, 14)` irregular chunks with 3–5 jittered sides; `30%` are glowing embers (`FIRE_RAMP`) and the rest rock (`ROCK_RAMP`). Each chunk gets a seeded outward velocity, slight upward bias, gravity `0.3 × size`, and spin; it shrinks after 70% of its life and dissolves with hash holes after 60%. The last frame is empty.
+- **`muzzle-flash`** — anchored `0.2 × size` behind center along the facing axis (`0`, `π/2`, `π`, or `-π/2` for `right`, `down`, `left`, or `up`). A white-hot core with a `0.03 + 0.05 × grow` radius carries a forward spike shaped `cos(a)^40`, two prongs at a seeded `±(0.58–0.78) rad` (`cos^56`), and a short rear stub. Lengths ease in over `t / 0.22`, then shrink and hash-dissolve under `smoothstep(0.22, 0.95, t)`; `clamp(round(size / 10), 2, 5)` forward embers keep flying after the flash is gone. Colors come from `FIRE_RAMP`. The last frame is empty.
+- **`beam`** — punches out from the center along `0`, `π/2`, or `π/4` (`horizontal`, `vertical`, or `diagonal`), reaching up to `0.5 × size` (`0.7 × size` diagonally) of half-length with `easeOutCubic(t / 0.2)` growth and a `smoothstep(0.42, 0.96, t)` fade. The width is split into 18 seeded pulse bins and tapers to rounded tips with `sqrt(1 - x^8)`; each pixel is a white core (`ENERGY_RAMP[0]`), pale halo (`[1]`), or checker-dithered cyan/blue glow (`[2]`/`[3]`), with per-frame flicker and hash fade. The last frame is empty.
+- **`flame`** — an anchored teardrop rising from `y = 0.86 × size` up to `0.7 × size` tall: half-width tapers as `(1 - h)^0.62` above a base bulge, two overlapping sine tongues sway the spine, and heat bands run from `FIRE_RAMP[0]` at the hot base to `FIRE_RAMP[5]` at the cool tip and edges. It grows over the first 24% of the timeline, then burns down (`smoothstep(0.55, 1, t)`) while hash dissolve eats from the tip; `clamp(round(size / 10), 2, 5)` embers rise out of the top. The last frame is empty.
+- **`spark-burst`** — a central `FIRE_RAMP[0]` pop that fades by `t = 0.42`, then `clamp(round(size / 2.1), 8, 20)` streak sparks fly radially on eased paths with trails `0.32–0.55 ×` their speed. Streaks are rasterized as Bresenham lines, colored from white-hot head to orange tail (cooling as each spark ages), and hash-dissolve from the tail after 62% of the spark's life. The last frame is empty.
+- **`smoke-puff`** — `clamp(round(size / 3.8), 6, 10)` overlapping puffs spiral out from `0.04–0.17 × size`, each swelling with `easeOutCubic(t / 0.8)` while drifting upward `0.16–0.34 × size` with a small sine wobble. Shading blends the nearest-puff depth, a top-left light offset, and hash grain across `SMOKE_RAMP`; a hash dissolve opens holes as the cloud thins out with `smoothstep(0.52, 0.97, t)`. The last frame is empty.
+- **`heal`** — a checker-dithered, `0.42`-squashed ground ring at `y = 0.74 × size` expands with `easeOutCubic(t / 0.7)` and dithers out by `t = 0.72`; meanwhile `clamp(round(size / 3.2), 6, 14)` plus-shaped sparkles (compact 3-px pluses and wide 5-px crosses) rise `0.34–0.56 × size` on staggered births — the final two held back to carry the tail — and dither away at the end of their lives. Colors come from `HEAL_RAMP`. The last frame is empty.
+
+## Features
+
+- **Twelve combat & impact effects** — `explosion`, `hit-flash`, `shockwave`, `slash`, `lightning`, `debris`, `muzzle-flash`, `beam`, `flame`, `spark-burst`, `smoke-puff`, and `heal`, each a pure procedural pixel-art renderer.
+- **Deterministic and seeded** — the same seed and options always produce byte-identical frames; change the seed to get a new variant.
+- **One-pass pipeline** — option validation, seeded rendering, palette locking, integer upscaling, sheet packing, engine metadata, and manifest in a single offline call.
+- **Palette lock** — built-in palettes (`pico8`, `gameboy`, `endesga32`, `sweetie16`), custom `.hex`/`.gpl` files, inline palettes, or one shared Median-Cut palette for the whole animation (`--colors <n>`), with Euclidean or perceptual distance.
+- **Canonical ramps** — every effect draws with fixed hot-to-cool color ramps; with no palette lock the output keeps those canonical colors.
+- **Per-effect parameters** — `slash`/`beam --direction`, `muzzle-flash --facing`, `shockwave --shape`, and `lightning --strikes`. Every option is validated up front, including per-effect options that the selected effect does not use.
+- **Engine-ready packing** — uniform grid packing with `--columns`, `--padding`, per-frame durations from `--fps`, frame names `<effect>_<index>`, and Phaser, Godot, Aseprite, or Unity metadata branded with `vfx-forge`.
+- **Per-frame PNGs** — `--pngs` writes every final frame to `frames/<name>.png`.
+- **Manifest and JSON summary** — `manifest.json` records the generator, effect, resolved settings, palette, sheet layout, timing, and per-frame opaque pixel counts; `--json` prints a pure JSON summary with absolute paths.
+- **Batch generation** — pass several effects at once into one output root (`<dir>/<effect>-<seed>/` with shared flags).
+- **Scriptable** — stable exit codes, `--json` output, and a programmatic `runCli`.
+- **Portable** — strict TypeScript, ESM + CommonJS + `.d.ts`, deterministic output, offline, and only two runtime dependencies (`commander`, `pixel-snap`).
+
+## How it works
+
+```text
+options ─▶ validate ─▶ seeded render (canonical ramps) ─▶ palette lock ─▶ upscale ─▶ pack + metadata ─▶ manifest
+```
+
+### Pipeline order
+
+`generateEffect` runs these stages in order:
+
+1. **Resolve and validate every option** — `resolveEffectOptions` checks all fields (including per-effect options unused by the selected effect) and resolves palette sources up front: built-in names, `.hex`/`.gpl` files, and inline palettes are loaded through `loadPalette` before any pixels are rendered.
+2. **Render raw frames** — the effect renderer draws `frames` square canvases of `size × size` pixels using the canonical ramps (see [Effect catalog](#effect-catalog)).
+3. **Palette lock** — with `palette`, every frame is quantized (`quantizeImage`) to the resolved palette; with `colors`, all frames are stacked into one image, a single Median-Cut palette (named `median-cut`) is built from the opaque pixels of the whole animation, and every frame is quantized to it. Without either, canonical ramp colors are kept.
+4. **Upscale** — `scale > 1` applies `upscaleNearest` after palette locking, so upscaled pixels stay crisp and palette-locked.
+5. **Pack and metadata** — each frame's duration is `frameDurationMs = max(1, round(1000 / fps))`. `packSheet` folds frames into uniform cells (top-left inside each cell, frames in order, `padding` as a transparent gap between cells, `columns` defaulting to `ceil(sqrt(frames))`, names `<effect>_<index>` zero-padded to the width of the last index). `buildMetadata` renders the chosen format, and its `meta` block is stamped with `app: "vfx-forge"` and `version`.
+6. **Manifest and info** — per-frame opaque pixel counts (`countOpaque`), `peakFrame` (the first frame with the most opaque pixels), unique visible sheet colors (`countColors`), total `durationMs = frameDurationMs × count`, the resolved settings, and the full palette color list.
+
+`generateEffect` returns the final `frames`, the packed `sheet`, `metadata`, `manifest`, and `info` diagnostics without touching the filesystem. `renderEffect` stops after step 2 and returns the raw canonical-color frames.
+
+### Canonical ramps
+
+Effects render with these fixed ramps before any palette lock. All are exported so custom tooling can match the generator's colors.
+
+| Ramp | Colors (hot/bright → cool/dark) | Used by |
+| --- | --- | --- |
+| `FIRE_RAMP` | `#fff8dc`, `#ffe066`, `#ffb020`, `#f26522`, `#b32424`, `#5c1a1b` | explosion, hit-flash, debris embers, muzzle-flash, flame, spark-burst |
+| `SMOKE_RAMP` | `#c9d1de`, `#8b95a8`, `#586174`, `#343b4a` | explosion, smoke-puff |
+| `ENERGY_RAMP` | `#ffffff`, `#c8f4ff`, `#5bc8ff`, `#2f7fe0`, `#1f3f8f` | shockwave, lightning, beam |
+| `SLASH_RAMP` | `#ffffff`, `#d7f4ff`, `#8fd0ff`, `#4f7fd0` | slash |
+| `ROCK_RAMP` | `#c2a78e`, `#8a7462`, `#5a4a42`, `#372e30` | debris rock |
+| `HEAL_RAMP` | `#f2fff5`, `#aef2bd`, `#57d67b`, `#279a58`, `#155c3b` | heal |
+
+### Palette lock
+
+| Name | Aliases | Colors | Credit |
+| --- | --- | --- | --- |
+| `pico8` | `pico-8` | 16 | PICO-8 palette by Lexaloffle Games |
+| `gameboy` | `game-boy`, `gameboy-dmg`, `gb`, `dmg` | 4 | Classic Game Boy (DMG) green palette |
+| `endesga32` | `endesga-32`, `edg32` | 32 | Endesga 32 by Endesga |
+| `sweetie16` | `sweetie-16` | 16 | Sweetie 16 by GrafxKid |
+
+- Built-in names are matched case-insensitively. Palette values are included for convenience; check each palette's license/terms for your use case.
+- **Custom files:** `.hex` (Lospec-style, one hex color per line, `#`-prefixed lines with non-hex text are comments) and `.gpl` (GIMP palette, `GIMP Palette` header required, `Name:` sets the palette name). The format is auto-detected from the content. The palette name for `.hex` files is the file's basename. In the CLI, relative palette paths are resolved against the current directory when the file exists.
+- **Shared Median-Cut palette:** `--colors <n>` (1–65536) builds one palette from the opaque pixels of all raw frames of the effect, so the whole animation shares the same colors. The palette is named `median-cut`.
+- **Mapping metric:** `euclidean` (default, plain RGB distance) or `perceptual` (redmean-weighted RGB distance); ties keep the first palette entry, so results are stable. Transparent pixels stay transparent.
+- **Ordering:** palette mapping runs before upscaling and packing, so `info.colors` counts the unique visible colors actually on the final sheet, and the manifest's `palette` holds the full resolved color list as `#rrggbb` strings.
+
+### Packing and metadata formats
+
+`packSheet` uses uniform cells and places each frame top-left in its cell, in sheet order. `padding` adds a transparent gap between cells (not on the outer border). `columns` must not exceed the frame count. Frame names are `<effect>_<index>`, zero-padded to the width of the last index: `explosion_0` … `explosion_7` for 8 frames, `slash_00` … `slash_15` for 16.
+
+Every frame receives the same duration, `frameDurationMs = max(1, round(1000 / fps))` — `83 ms` at the default `12` FPS. The texture filename recorded in metadata is always `sheet.png`.
+
+| Format | Shape | Notes |
+| --- | --- | --- |
+| `phaser` (default) | Phaser 3 JSON Hash atlas | `frames[name] = { frame: { x, y, w, h }, rotated, trimmed, spriteSourceSize, sourceSize }`, plus `meta` with `app`, `version`, `image`, `format: "RGBA8888"`, `size: { w, h }`, and `scale: 1`. |
+| `godot` | Godot-oriented JSON atlas | `texture`, `format: "RGBA8888"`, `size: { width, height }`, `frames[]` with `index`, `name`, `region: { x, y, width, height }`, and `duration` in seconds, `animations` with a `default` entry listing all frame indices (`loop: true`), and `meta: { app, version }`. |
+| `aseprite` | Aseprite JSON Hash | Same frame rects as Phaser, plus per-frame `duration` in milliseconds, `meta.scale: "1"`, and a `frameTags` entry named `animation` spanning all frames. |
+| `unity` | TexturePacker-style JSON Hash | Adds `filename` and `pivot: { x: 0.5, y: 0.5 }` to each frame entry. |
+
+The Godot output is a JSON atlas description rather than a native `.tres`/`.tscn` resource: use `texture` and each frame's `region` to build `AtlasTexture` regions, and `animations[].frames` for playback order. Every format records `meta.app: "vfx-forge"` and the library `meta.version`.
+
+Example Godot metadata from `vfx-forge explosion --seed 7 --palette pico8 --scale 2 --format godot -o out` (8 frames of 64×64 px, abbreviated to the first two frames):
+
+```json
+{
+  "texture": "sheet.png",
+  "format": "RGBA8888",
+  "size": { "width": 192, "height": 192 },
+  "frames": [
+    { "index": 0, "name": "explosion_0", "region": { "x": 0, "y": 0, "width": 64, "height": 64 }, "duration": 0.083 },
+    { "index": 1, "name": "explosion_1", "region": { "x": 64, "y": 0, "width": 64, "height": 64 }, "duration": 0.083 }
+  ],
+  "animations": [{ "name": "default", "frames": [0, 1, 2, 3, 4, 5, 6, 7], "loop": true }],
+  "meta": { "app": "vfx-forge", "version": "1.0.0" }
+}
+```
+
+## CLI reference
+
+```text
+Usage: vfx-forge [options] [effects...]
+```
+
+Effect names are matched case-insensitively. `--list` prints the catalog and ignores effect names.
+
+```text
+explosion     default  8 frames  Seeded fireball with a white-hot core, cooling smoke, and flying sparks.
+hit-flash     default  4 frames  Instant impact star with four long cardinal spikes and short diagonals.
+shockwave     default  6 frames  Expanding energy ring that thins, breaks apart, and dithers away. [params: shape]
+slash         default  6 frames  Crescent blade sweep with a hot leading edge and a thinning tail. [params: direction]
+lightning     default  4 frames  Jagged procedural bolt with a dithered glow halo and branches. [params: strikes]
+debris        default  6 frames  Tumbling rock and ember chunks thrown outward along gravity arcs.
+muzzle-flash  default  5 frames  Directional gun-tip flash with a long forward spike, side prongs, and sparks. [params: facing]
+beam          default  5 frames  Energy beam with a white-hot core, pale halo, and pulsing dithered glow. [params: direction]
+flame         default  8 frames  Anchored flame with swaying tongues and rising embers that burns down.
+spark-burst   default  6 frames  Radial spray of hot streak sparks bursting outward from a central pop.
+smoke-puff    default  7 frames  Billowing smoke cluster that swells, drifts upward, and dissolves.
+heal          default  7 frames  Rising plus-shaped sparkles over a soft ground ring that dithers away.
+```
+
+### Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--list` | off | List every built-in effect with its default frame count and per-effect params. |
+| `-o, --output <dir>` | see below | Output directory. Required when generating multiple effects. |
+| `--seed <n>` | `1` | Seed for the deterministic RNG (`0`–`4294967295`). |
+| `--size <n>` | `32` | Square canvas edge in pixels (`8`–`128`). |
+| `--frames <n>` | per effect | Number of animation frames (`1`–`64`). |
+| `--fps <n>` | `12` | Frame rate used for frame durations, `1000 / fps` ms (rounded, minimum `1`). |
+| `-p, --palette <name\|path>` | — | Lock colors to a built-in palette name or a `.hex`/`.gpl` palette file. Mutually exclusive with `--colors`. |
+| `-c, --colors <n>` | — | Quantize all frames to one shared Median-Cut palette of N colors (`1`–`65536`). Mutually exclusive with `--palette`. |
+| `--metric <metric>` | `euclidean` | Palette distance metric: `euclidean` or `perceptual`. |
+| `-s, --scale <n>` | `1` | Integer nearest-neighbor upscale (`>= 1`) applied after palette locking. |
+| `--columns <n>` | `ceil(sqrt(frames))` | Number of columns on the output sheet (`1`–`frames`). |
+| `--padding <n>` | `0` | Transparent padding between packed cells (`>= 0`). |
+| `--format <format>` | `phaser` | Metadata format: `phaser`, `godot`, `aseprite`, or `unity`. |
+| `--direction <direction>` | `horizontal` | Slash and beam only: `horizontal`, `vertical`, or `diagonal`. |
+| `--facing <facing>` | `right` | Muzzle-flash only: `right`, `left`, `up`, or `down`. |
+| `--shape <shape>` | `ring` | Shockwave only: `ring` or `ground`. |
+| `--strikes <n>` | `1` | Lightning only: parallel bolts per frame (`1`–`4`). |
+| `--pngs` | off | Also write each final frame to `frames/<name>.png`. |
+| `--json` | off | Print a machine-readable JSON summary to stdout instead of human-readable log lines. |
+| `-V, --version` | — | Print the version number. |
+| `-h, --help` | — | Print help. |
+
+### Output behavior
+
+**Single effect**
+
+- Without `-o`: writes `./<effect>-<seed>/` in the current directory.
+- With `-o <dir>`: writes directly into `<dir>`.
+- Output must be a directory: an existing file or a path ending in `.png` is rejected.
+
+**Multiple effects**
+
+- Requires `-o <dir>`; writes each effect to `<dir>/<effect>-<seed>/`.
+- Repeated effect names are deduplicated while keeping their first-seen order.
+- Every target directory is checked before anything is written: if any target exists and is not a directory, the run fails without writing files.
+- Shared flags apply to every effect in the run. Per-effect options such as `--shape`, `--direction`, or `--facing` are validated and recorded in every manifest, even for effects that ignore them.
+
+**Files written into each output directory**
+
+- `sheet.png` — the packed sprite sheet.
+- `sheet.json` — engine metadata in the selected `--format` (`imageName` is always `sheet.png`).
+- `manifest.json` — generator, effect, resolved settings, palette, sheet layout, timing, and frames.
+- `frames/<name>.png` — one PNG per final frame, with `--pngs`.
+
+Existing files in the target directory are overwritten.
+
+**Human-readable logs** (stdout, unless `--json`):
+
+```text
+explosion -> explosion-1: 8 frames (32x32 px, 83 ms/frame, 10 colors, no palette lock, sheet 96x96)
+Wrote explosion-1\sheet.png
+Wrote explosion-1\sheet.json (phaser metadata)
+Wrote explosion-1\manifest.json
+```
+
+With palette lock, upscale, and Godot metadata (`explosion --seed 7 --palette pico8 --scale 2 --format godot -o out`):
+
+```text
+explosion -> out: 8 frames (64x64 px, 83 ms/frame, 9 colors, palette pico8 (16 colors), sheet 192x192)
+Wrote out\sheet.png
+Wrote out\sheet.json (godot metadata)
+Wrote out\manifest.json
+```
+
+With `--pngs`, one more line is logged: `Wrote out\frames\ (8 frames)` (the path separator follows the platform).
+
+**Exit codes and errors**
+
+- Exit code `0` on success, `1` on failure.
+- Human-readable errors go to stderr as `vfx-forge: error: <message>`, and nothing is written.
+- With `--json`, runtime errors are printed to stdout as `{ "ok": false, "error": "<message>" }`; Commander option syntax errors still go to stderr.
+
+Examples of error messages:
+
+```text
+vfx-forge: error: Specify at least one effect to generate, or use --list to see every effect.
+vfx-forge: error: Unknown effect "nuke". Expected one of: explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, heal.
+vfx-forge: error: Invalid --size "4": expected an integer between 8 and 128.
+vfx-forge: error: columns (9) cannot exceed the number of frames (8).
+vfx-forge: error: Unknown palette "missing.hex". Use a built-in palette (pico8, gameboy, endesga32, sweetie16) or a path to an existing .hex or .gpl file.
+vfx-forge: error: An output directory is required when generating multiple effects (use -o <dir>).
+vfx-forge: error: Output must be a directory (received "sheet.png").
+vfx-forge: error: Output path "explosion-1" exists and is not a directory.
+```
+
+### JSON manifest
+
+`manifest.json` for the default `vfx-forge explosion` run (seed 1, size 32, 8 frames, 12 FPS):
+
+```json
+{
+  "generator": { "name": "vfx-forge", "version": "1.0.0" },
+  "effect": "explosion",
+  "settings": {
+    "seed": 1,
+    "size": 32,
+    "frames": 8,
+    "fps": 12,
+    "palette": null,
+    "colors": null,
+    "metric": "euclidean",
+    "scale": 1,
+    "columns": 3,
+    "padding": 0,
+    "format": "phaser",
+    "direction": "horizontal",
+    "facing": "right",
+    "shape": "ring",
+    "strikes": 1
+  },
+  "palette": null,
+  "sheet": {
+    "file": "sheet.png",
+    "width": 96,
+    "height": 96,
+    "cellWidth": 32,
+    "cellHeight": 32,
+    "columns": 3,
+    "rows": 3
+  },
+  "metadata": { "file": "sheet.json", "format": "phaser" },
+  "frameDurationMs": 83,
+  "durationMs": 664,
+  "count": 8,
+  "frames": [
+    { "index": 0, "name": "explosion_0", "opaquePixels": 112 },
+    { "index": 1, "name": "explosion_1", "opaquePixels": 371 },
+    { "index": 2, "name": "explosion_2", "opaquePixels": 554 },
+    { "index": 3, "name": "explosion_3", "opaquePixels": 564 },
+    { "index": 4, "name": "explosion_4", "opaquePixels": 410 },
+    { "index": 5, "name": "explosion_5", "opaquePixels": 275 },
+    { "index": 6, "name": "explosion_6", "opaquePixels": 35 },
+    { "index": 7, "name": "explosion_7", "opaquePixels": 0 }
+  ]
+}
+```
+
+- `settings` echoes the fully resolved options (`frames` is always the resolved count, `columns` the resolved grid width, and unused per-effect options keep their defaults).
+- `settings.palette` is the resolved palette name — for example `"pico8"`, a `.hex` basename, a `.gpl` `Name:`, `"median-cut"`, or an inline palette's `name` — or `null`; the full color list lives in `palette`.
+- `palette` is `{ "name", "colors": ["#rrggbb", ...] }` when a palette lock is active, otherwise `null`.
+- `sheet` holds the packed sheet geometry: total size, grid shape, and uniform cell size in pixels.
+- `metadata` records the engine metadata filename and format.
+- `frameDurationMs` is the per-frame duration and `durationMs` is `frameDurationMs × count`.
+- Each frame records its index, sheet name, and `opaquePixels` — the number of non-transparent pixels on the final (palette-locked, scaled) frame.
+
+### JSON summaries
+
+With `--json`, stdout contains only JSON. Example from `vfx-forge lightning --seed 6 --strikes 3 -o lightning-out --json`:
+
+```json
+{
+  "ok": true,
+  "command": "generate",
+  "outputs": [
+    {
+      "effect": "lightning",
+      "outputDir": "C:\\Users\\you\\lightning-out",
+      "sheet": "C:\\Users\\you\\lightning-out\\sheet.png",
+      "metadata": "C:\\Users\\you\\lightning-out\\sheet.json",
+      "manifest": "C:\\Users\\you\\lightning-out\\manifest.json",
+      "framesDir": null,
+      "settings": {
+        "seed": 6, "size": 32, "frames": 4, "fps": 12, "palette": null, "colors": null, "metric": "euclidean",
+        "scale": 1, "columns": 2, "padding": 0, "format": "phaser", "direction": "horizontal", "facing": "right", "shape": "ring", "strikes": 3
+      },
+      "palette": null,
+      "layout": { "width": 64, "height": 64, "columns": 2, "rows": 2, "cellWidth": 32, "cellHeight": 32 },
+      "frameDurationMs": 83,
+      "durationMs": 332,
+      "count": 4,
+      "colors": 4,
+      "peakFrame": 0,
+      "frames": [
+        { "index": 0, "name": "lightning_0", "opaquePixels": 418, "file": null },
+        { "index": 1, "name": "lightning_1", "opaquePixels": 317, "file": null },
+        { "index": 2, "name": "lightning_2", "opaquePixels": 409, "file": null },
+        { "index": 3, "name": "lightning_3", "opaquePixels": 40, "file": null }
+      ]
+    }
+  ]
+}
+```
+
+All paths in a summary are absolute (`framesDir` is `null` without `--pngs`; each frame's `file` is `null` or the absolute path of its PNG). `layout` mirrors the manifest's `sheet` geometry, `colors` is the unique visible color count on the sheet, and `peakFrame` is the index of the frame with the most opaque pixels. The example is compacted in places for readability; real output is pretty-printed with 2-space indentation.
+
+`--list --json` prints the catalog instead:
+
+```json
+{
+  "ok": true,
+  "command": "list",
+  "effects": [
+    {
+      "name": "explosion",
+      "summary": "Seeded fireball with a white-hot core, cooling smoke, and flying sparks.",
+      "defaultFrames": 8,
+      "params": []
+    }
+  ]
+}
+```
+
+(abbreviated; all twelve effects are listed in catalog order).
+
+## Library usage
+
+`vfx-forge` ships ESM, CommonJS, and TypeScript declarations.
+
+### TypeScript / ESM: full pipeline
+
+```ts
+import { generateEffect, writeEffectOutput } from 'vfx-forge';
+
+const result = generateEffect('explosion', {
+  seed: 7,            // same seed + options = identical pixels
+  size: 32,           // 8-128 px square canvas
+  palette: 'pico8',   // built-in name, .hex/.gpl path, or inline Palette; or use colors: 9
+  scale: 2,           // integer nearest-neighbor upscale after palette locking
+  padding: 2,         // transparent gap between packed cells
+  fps: 10,            // 100 ms frame durations
+  format: 'godot',    // phaser | godot | aseprite | unity
+});
+
+// Writes sheet.png, sheet.json, manifest.json, and (optionally) frames/<name>.png
+const written = writeEffectOutput(result, 'out', { pngs: true });
+
+console.log(result.info.sheetWidth, result.info.sheetHeight, result.info.colors, result.info.peakFrame);
+console.log(result.manifest.frames.map((frame) => `${frame.name}: ${frame.opaquePixels}`));
+console.log(written.sheet, written.framesDir);
+```
+
+`generateEffect` returns the final `frames` (rendered, palette-locked, and upscaled), the packed `sheet`, engine `metadata`, `manifest` (generator, effect, settings, palette, sheet geometry, timing, and frames), and `info` diagnostics (`width`, `height`, `sheetWidth`, `sheetHeight`, `columns`, `rows`, `count`, `frameDurationMs`, `durationMs`, `colors`, `peakFrame`, `opaquePixels`). Nothing is mutated or shared between calls.
+
+### CommonJS
+
+```js
+const { generateEffect, writeEffectOutput } = require('vfx-forge');
+
+const result = generateEffect('slash', { direction: 'diagonal', colors: 6, format: 'unity' });
+writeEffectOutput(result, 'out');
+console.log(result.sheet.width, 'x', result.sheet.height, result.manifest.palette);
+```
+
+### Raw frames without packing
+
+```ts
+import { generateEffect, renderEffect } from 'vfx-forge';
+
+// Raw frames use the effect's canonical ramps: no palette lock, scaling, or packing.
+const frames = renderEffect('debris', { seed: 4, size: 16, frames: 6 });
+console.log(frames.length, frames[0]?.width, frames[0]?.height);
+
+// With palette locking and scaling off, generateEffect keeps those exact frames.
+const { frames: finalFrames } = generateEffect('debris', { seed: 4, size: 16, frames: 6 });
+console.log(finalFrames.length === frames.length);
+```
+
+### Palette lock options
+
+```ts
+import { generateEffect } from 'vfx-forge';
+
+// Built-in palette (case-insensitive; aliases such as "pico-8" or "edg32" work)
+generateEffect('explosion', { palette: 'pico8' });
+
+// Custom palette file (.hex or .gpl; format is auto-detected from content)
+generateEffect('explosion', { palette: './palettes/ember.gpl', metric: 'perceptual' });
+
+// Inline palette
+generateEffect('hit-flash', {
+  palette: {
+    name: 'duo',
+    colors: [
+      { r: 255, g: 0, b: 0 },
+      { r: 0, g: 0, b: 255 },
+    ],
+  },
+});
+
+// One shared Median-Cut palette built from the opaque pixels of every frame
+generateEffect('shockwave', { colors: 6 });
+
+// No palette lock: canonical ramp colors stay untouched
+generateEffect('debris');
+```
+
+### Per-effect parameters
+
+```ts
+import { generateEffect } from 'vfx-forge';
+
+generateEffect('slash', { direction: 'vertical' });
+generateEffect('beam', { direction: 'diagonal' });
+generateEffect('muzzle-flash', { facing: 'left' });
+generateEffect('shockwave', { shape: 'ground' });
+generateEffect('lightning', { strikes: 3, size: 48 });
+```
+
+### Option reference (`EffectOptions`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `seed` | `1` | Seed for the deterministic RNG, integer `0`–`4294967295`. Same seed + options always produce identical pixels. |
+| `size` | `32` | Square canvas edge in pixels, integer `8`–`128`. |
+| `frames` | per effect | Number of animation frames, integer `1`–`64`. Defaults: `explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7. |
+| `fps` | `12` | Frame rate used for frame durations (`1000 / fps` ms, rounded, minimum `1`). Any finite number `> 0`; fractional values are allowed. |
+| `palette` | — | Built-in palette name, `.hex`/`.gpl` path, or inline `Palette`. Mutually exclusive with `colors`. |
+| `colors` | — | Build one shared Median-Cut palette of `1`–`65536` colors from all frames of the effect; its name is `median-cut`. Mutually exclusive with `palette`. |
+| `metric` | `euclidean` | Palette distance metric: `euclidean` or `perceptual` (redmean-weighted RGB). |
+| `scale` | `1` | Integer nearest-neighbor upscale (`>= 1`) applied after palette locking. |
+| `columns` | `ceil(sqrt(frames))` | Columns on the packed sheet, integer `1`–`frames`. |
+| `padding` | `0` | Transparent padding gap between packed cells, integer `>= 0`. |
+| `format` | `phaser` | Metadata format: `phaser`, `godot`, `aseprite`, or `unity`. |
+| `direction` | `horizontal` | Slash and beam only: `horizontal`, `vertical`, or `diagonal`. |
+| `facing` | `right` | Muzzle-flash only: `right`, `left`, `up`, or `down`. |
+| `shape` | `ring` | Shockwave only: `ring` or `ground`. |
+| `strikes` | `1` | Lightning only: number of parallel bolts, integer `1`–`4`. |
+
+Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOptions` before any pixels are rendered — including per-effect options the chosen effect does not use (for example `{ strikes: 9 }` on `explosion` throws) and palette sources (palette files and inline palettes are loaded during validation). Pass only one of `palette` or `colors`; providing both throws `Specify either "colors" or "palette", not both.`
+
+## API reference
+
+### Pipeline
+
+| Export | Description |
+| --- | --- |
+| `generateEffect(effect, options?)` | Full pipeline: validate → render → palette lock → upscale → pack → metadata + manifest. Returns `GeneratedEffect`. |
+| `renderEffect(effect, options?)` | Validates options, then returns the raw canonical-color `PixelGrid[]` frames (no palette lock, scaling, or packing). |
+| `writeEffectOutput(effect, outputDir, options?)` | Writes `sheet.png`, `sheet.json`, `manifest.json`, and optional `frames/<name>.png` (`{ pngs: true }`). Returns `WrittenEffect` with absolute paths. |
+| `resolveEffectOptions(effect, options?)` | Validates and normalizes every option into `ResolvedEffectOptions`. |
+| `settingsFromResolved(resolved)` | Converts resolved options into the JSON-friendly `ManifestSettings` block. |
+| `listEffects()` | Returns a copy of the effect catalog (`name`, `summary`, `defaultFrames`, `params`). |
+| `defaultFramesFor(effect)` | Default frame count for one effect. |
+| `isEffectName(value)` | Type guard for `EffectName`. |
+| `EFFECT_DESCRIPTORS` | Frozen effect catalog (`readonly EffectDescriptor[]`). |
+
+### Effects and options constants
+
+| Export | Description |
+| --- | --- |
+| `EFFECT_NAMES` | `['explosion', 'hit-flash', 'shockwave', 'slash', 'lightning', 'debris', 'muzzle-flash', 'beam', 'flame', 'spark-burst', 'smoke-puff', 'heal']`. |
+| `SLASH_DIRECTIONS` | `['horizontal', 'vertical', 'diagonal']`. |
+| `FACING_DIRECTIONS` | `['right', 'left', 'up', 'down']`. |
+| `SHOCKWAVE_SHAPES` | `['ring', 'ground']`. |
+| `DEFAULT_SEED` / `DEFAULT_SIZE` / `DEFAULT_FPS` | `1` / `32` / `12`. |
+| `MIN_SIZE` / `MAX_SIZE` / `MIN_FRAMES` / `MAX_FRAMES` / `MAX_STRIKES` / `MAX_COLORS` | `8` / `128` / `1` / `64` / `4` / `65536`. |
+
+### RNG
+
+| Export | Description |
+| --- | --- |
+| `createRng(seed)` | Seeded mulberry32 generator (`Rng`): `next()`, `range(min, max)`, `int(min, max)` (inclusive), `chance(probability)`. |
+| `hash2(x, y, seed)` | Stateless integer hash returning a deterministic float in `[0, 1)`. |
+| `mixSeed(seed, ...parts)` | Mixes a base seed with integer salts into a derived 32-bit seed. |
+
+### Canvas and drawing helpers
+
+| Export | Description |
+| --- | --- |
+| `createCanvas(width, height)` | Creates a fully transparent RGBA `PixelGrid`. |
+| `setPixel(image, x, y, color)` | Writes one pixel; out-of-bounds coordinates are ignored. |
+| `fillRect(image, x, y, width, height, color)` | Fills an axis-aligned rectangle, clipped to the canvas. |
+| `linePixels(x0, y0, x1, y1)` | Bresenham line as integer `[x, y]` pairs (both endpoints included). |
+| `drawLine(image, x0, y0, x1, y1, color)` | Draws an integer line. |
+| `drawCircle(image, cx, cy, radius, color)` | Filled disk; coordinates and radius are continuous (pixel centers at `+0.5`). |
+| `pointInPolygon(px, py, points)` | Even-odd point-in-polygon test for continuous coordinates. |
+| `fillPolygon(image, points, color)` | Fills a simple polygon at pixel centers, clipped to the canvas. |
+| `countOpaque(image)` | Counts pixels with non-zero alpha. |
+
+### Ramps and PNG I/O
+
+| Export | Description |
+| --- | --- |
+| `FIRE_RAMP`, `SMOKE_RAMP`, `ENERGY_RAMP`, `SLASH_RAMP`, `ROCK_RAMP`, `HEAL_RAMP` | Frozen canonical `readonly RGBA[]` ramps. |
+| `readPngFile(filePath)` / `writePngFile(filePath, image)` | PNG file helpers re-exported from `pixel-snap` (parent directories are created on write). |
+| `VERSION` | Library version string. |
+
+Result and option shapes are exported as TypeScript types: `EffectName`, `SlashDirection`, `FacingDirection`, `ShockwaveShape`, `EffectOptions`, `ResolvedEffectOptions`, `ManifestSettings`, `ManifestPalette`, `EffectDescriptor`, `EffectFrameInfo`, `EffectInfo`, `EffectManifest`, `GeneratedEffect`, `WriteEffectOptions`, `WrittenEffect`, `Rng`, and `Point`, plus re-exported `DistanceMetric`, `MetadataFormat`, `Palette`, `PaletteColor`, `PixelGrid`, `RGB`, `RGBA`, `SpriteFrameRect`, and `SpriteMetadata`.
+
+The CLI is also importable for programmatic use: `src/cli.ts` (bundled as `dist/cli.js`) exports `runCli(argv, io?)` (returns the exit code; `io` accepts `writeStdout`, `writeStderr`, and `cwd`) and the summary types (`CliIO`, `FrameOutputSummary`, `EffectOutputSummary`, `GenerateSummary`, `ListSummary`).
+
+## Development
+
+```bash
+npm install        # installs the git-pinned pixel-snap (its prepare script builds dist/)
+npm run typecheck  # tsc --noEmit (strict)
+npm test           # vitest run (176 tests across 5 suites)
+npm run build      # tsup -> dist/ (ESM, CJS, .d.ts, CLI binary)
+npm run dev        # tsup --watch
+```
+
+- `pixel-snap` is pinned to an exact GitHub commit in `package.json` and ships ESM, CJS, and `.d.ts` after its `prepare` build; installing from a clone therefore needs git and GitHub access.
+- GitHub Actions CI runs `typecheck`, `test`, `build`, and a CLI smoke check on **Node 18, 20, and 22** across **Ubuntu, Windows, and macOS**.
+- Tests use synthetic verification only — no binary fixtures, no network calls, and no wall-clock timing. CLI tests drive `runCli` in-process with captured streams and temporary directories.
+- The demo images in `assets/` are for documentation only and are regenerated with `generateEffect` as described in [Demo](#demo).
+
+## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull request, follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security issues privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © PIXLORA
+
+Built for the indie gamedev community by PIXLORA (https://pixlora.io.vn)

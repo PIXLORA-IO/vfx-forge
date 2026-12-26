@@ -1,0 +1,735 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { runCli } from '../src/cli';
+import type { GenerateSummary, ListSummary } from '../src/cli';
+import {
+  VERSION,
+  generateEffect,
+  listEffects,
+  readPngFile,
+} from '../src/index';
+import type { EffectManifest } from '../src/index';
+import { imagesEqual, makeTempDir, removeTempDir } from './helpers';
+
+interface CliResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+const tempDirs: string[] = [];
+
+function freshDir(): string {
+  const dir = makeTempDir('vfx-forge-cli-');
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of tempDirs) removeTempDir(dir);
+});
+
+async function run(args: string[], cwd: string): Promise<CliResult> {
+  let stdout = '';
+  let stderr = '';
+  const code = await runCli(args, {
+    cwd,
+    writeStdout: (chunk) => {
+      stdout += chunk;
+    },
+    writeStderr: (chunk) => {
+      stderr += chunk;
+    },
+  });
+  return { code, stdout, stderr };
+}
+
+function parseJson<T>(text: string): T {
+  return JSON.parse(text) as T;
+}
+
+function readManifest(dir: string): EffectManifest {
+  return parseJson<EffectManifest>(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+}
+
+describe('version and help', () => {
+  it('prints the version', async () => {
+    const cwd = freshDir();
+    for (const flag of ['--version', '-V']) {
+      const result = await run([flag], cwd);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toBe(`${VERSION}\n`);
+      expect(result.stderr).toBe('');
+    }
+  });
+
+  it('prints help with every option and example section', async () => {
+    const result = await run(['--help'], freshDir());
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    for (const snippet of [
+      'Usage: vfx-forge [options] [effects...]',
+      '--list',
+      '-o, --output <dir>',
+      '--seed <n>',
+      '--size <n>',
+      '--frames <n>',
+      '--fps <n>',
+      '-p, --palette <name|path>',
+      '-c, --colors <n>',
+      '--metric <metric>',
+      '-s, --scale <n>',
+      '--columns <n>',
+      '--padding <n>',
+      '--format <format>',
+      '--direction <direction>',
+      '--facing <facing>',
+      '--shape <shape>',
+      '--strikes <n>',
+      '--pngs',
+      '--json',
+      'Examples:',
+      'Per-effect options:',
+    ]) {
+      expect(result.stdout).toContain(snippet);
+    }
+  });
+});
+
+describe('--list', () => {
+  it('prints one aligned line per effect', async () => {
+    const result = await run(['--list'], freshDir());
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout.trimEnd().split('\n')).toEqual([
+      'explosion     default  8 frames  Seeded fireball with a white-hot core, cooling smoke, and flying sparks.',
+      'hit-flash     default  4 frames  Instant impact star with four long cardinal spikes and short diagonals.',
+      'shockwave     default  6 frames  Expanding energy ring that thins, breaks apart, and dithers away. [params: shape]',
+      'slash         default  6 frames  Crescent blade sweep with a hot leading edge and a thinning tail. [params: direction]',
+      'lightning     default  4 frames  Jagged procedural bolt with a dithered glow halo and branches. [params: strikes]',
+      'debris        default  6 frames  Tumbling rock and ember chunks thrown outward along gravity arcs.',
+      'muzzle-flash  default  5 frames  Directional gun-tip flash with a long forward spike, side prongs, and sparks. [params: facing]',
+      'beam          default  5 frames  Energy beam with a white-hot core, pale halo, and pulsing dithered glow. [params: direction]',
+      'flame         default  8 frames  Anchored flame with swaying tongues and rising embers that burns down.',
+      'spark-burst   default  6 frames  Radial spray of hot streak sparks bursting outward from a central pop.',
+      'smoke-puff    default  7 frames  Billowing smoke cluster that swells, drifts upward, and dissolves.',
+      'heal          default  7 frames  Rising plus-shaped sparkles over a soft ground ring that dithers away.',
+    ]);
+  });
+
+  it('prints a JSON summary with --json', async () => {
+    const result = await run(['--list', '--json'], freshDir());
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(parseJson<ListSummary>(result.stdout)).toEqual({
+      ok: true,
+      command: 'list',
+      effects: listEffects(),
+    });
+  });
+});
+
+describe('single effect generation', () => {
+  it('writes the default explosion into ./explosion-1/', async () => {
+    const cwd = freshDir();
+    const result = await run(['explosion'], cwd);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const outDir = path.join(cwd, 'explosion-1');
+    const expected = generateEffect('explosion');
+    expect(readdirSync(cwd)).toEqual(['explosion-1']);
+    expect(readdirSync(outDir).sort()).toEqual(['manifest.json', 'sheet.json', 'sheet.png']);
+    expect(readManifest(outDir)).toEqual(expected.manifest);
+    expect(parseJson<unknown>(readFileSync(path.join(outDir, 'sheet.json'), 'utf8'))).toEqual(
+      expected.metadata,
+    );
+    expect(imagesEqual(readPngFile(path.join(outDir, 'sheet.png')), expected.sheet)).toBe(true);
+
+    const lines = result.stdout.trimEnd().split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(
+      /^explosion -> explosion-1: 8 frames \(32x32 px, 83 ms\/frame, \d+ colors, no palette lock, sheet 96x96\)$/,
+    );
+    expect(lines[1]).toBe(`Wrote ${path.join('explosion-1', 'sheet.png')}`);
+    expect(lines[2]).toBe(`Wrote ${path.join('explosion-1', 'sheet.json')} (phaser metadata)`);
+    expect(lines[3]).toBe(`Wrote ${path.join('explosion-1', 'manifest.json')}`);
+  });
+
+  it('applies custom options end to end and matches the library output', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      [
+        'slash',
+        '-o',
+        path.join('out', 'slash'),
+        '--seed',
+        '7',
+        '--size',
+        '24',
+        '--frames',
+        '5',
+        '--fps',
+        '10',
+        '--palette',
+        'pico8',
+        '--scale',
+        '2',
+        '--format',
+        'godot',
+        '--direction',
+        'diagonal',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const outDir = path.join(cwd, 'out', 'slash');
+    const manifest = readManifest(outDir);
+    expect(manifest.effect).toBe('slash');
+    expect(manifest.settings).toEqual({
+      seed: 7,
+      size: 24,
+      frames: 5,
+      fps: 10,
+      palette: 'pico8',
+      colors: null,
+      metric: 'euclidean',
+      scale: 2,
+      columns: 3,
+      padding: 0,
+      format: 'godot',
+      direction: 'diagonal',
+      facing: 'right',
+      shape: 'ring',
+      strikes: 1,
+    });
+    expect(manifest.palette?.name).toBe('pico8');
+    expect(manifest.palette?.colors).toHaveLength(16);
+    expect(manifest.frameDurationMs).toBe(100);
+    expect(manifest.durationMs).toBe(500);
+    expect(manifest.count).toBe(5);
+    expect(manifest.sheet).toEqual({
+      file: 'sheet.png',
+      width: 144,
+      height: 96,
+      cellWidth: 48,
+      cellHeight: 48,
+      columns: 3,
+      rows: 2,
+    });
+    expect(manifest.metadata).toEqual({ file: 'sheet.json', format: 'godot' });
+    expect(manifest.frames.map((frame) => frame.name)).toEqual([
+      'slash_0',
+      'slash_1',
+      'slash_2',
+      'slash_3',
+      'slash_4',
+    ]);
+
+    const expected = generateEffect('slash', {
+      seed: 7,
+      size: 24,
+      frames: 5,
+      fps: 10,
+      palette: 'pico8',
+      scale: 2,
+      format: 'godot',
+      direction: 'diagonal',
+    });
+    expect(manifest).toEqual(expected.manifest);
+    expect(parseJson<unknown>(readFileSync(path.join(outDir, 'sheet.json'), 'utf8'))).toEqual(
+      expected.metadata,
+    );
+    expect(imagesEqual(readPngFile(path.join(outDir, 'sheet.png')), expected.sheet)).toBe(true);
+
+    const metadata = expected.metadata as unknown as {
+      texture: string;
+      format: string;
+      frames: Array<{ region: { x: number; y: number; width: number; height: number } }>;
+      animations: Array<{ name: string; frames: number[]; loop: boolean }>;
+      meta: Record<string, unknown>;
+    };
+    expect(metadata.texture).toBe('sheet.png');
+    expect(metadata.animations).toEqual([{ name: 'default', frames: [0, 1, 2, 3, 4], loop: true }]);
+    expect(metadata.meta).toEqual({ app: 'vfx-forge', version: VERSION });
+    expect(metadata.frames.map((frame) => frame.region)).toEqual([
+      { x: 0, y: 0, width: 48, height: 48 },
+      { x: 48, y: 0, width: 48, height: 48 },
+      { x: 96, y: 0, width: 48, height: 48 },
+      { x: 0, y: 48, width: 48, height: 48 },
+      { x: 48, y: 48, width: 48, height: 48 },
+    ]);
+
+    expect(result.stdout).toContain(
+      `slash -> ${path.join('out', 'slash')}: 5 frames (48x48 px, 100 ms/frame, `,
+    );
+    expect(result.stdout).toContain('palette pico8 (16 colors)');
+    expect(result.stdout).toContain('sheet 144x96');
+    expect(result.stdout).toContain(`Wrote ${path.join('out', 'slash', 'sheet.png')}`);
+  });
+
+  it('forwards --facing to muzzle-flash and --direction to beam', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['muzzle-flash', '--seed', '4', '--facing', 'LEFT', '-o', 'mf', '--json'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    const output = parseJson<GenerateSummary>(result.stdout).outputs[0]!;
+    expect(output.settings.facing).toBe('left');
+    const expected = generateEffect('muzzle-flash', { seed: 4, facing: 'left' });
+    expect(readManifest(output.outputDir)).toEqual(expected.manifest);
+    expect(imagesEqual(readPngFile(output.sheet), expected.sheet)).toBe(true);
+
+    const beamCwd = freshDir();
+    const beamResult = await run(
+      ['beam', '--seed', '4', '--direction', 'diagonal', '--json'],
+      beamCwd,
+    );
+    expect(beamResult.code).toBe(0);
+    expect(beamResult.stderr).toBe('');
+    const beamOutput = parseJson<GenerateSummary>(beamResult.stdout).outputs[0]!;
+    expect(beamOutput.settings.direction).toBe('diagonal');
+    expect(readManifest(beamOutput.outputDir)).toEqual(
+      generateEffect('beam', { seed: 4, direction: 'diagonal' }).manifest,
+    );
+  });
+
+  it('forwards --colors and --metric to Median-Cut quantization', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['shockwave', '--seed', '2', '--colors', '5', '--metric', 'perceptual', '--shape', 'ground'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const manifest = readManifest(path.join(cwd, 'shockwave-2'));
+    expect(manifest.settings).toMatchObject({
+      seed: 2,
+      colors: 5,
+      metric: 'perceptual',
+      palette: null,
+      shape: 'ground',
+    });
+    expect(manifest.palette?.name).toBe('median-cut');
+    expect(manifest.palette?.colors.length).toBeGreaterThan(0);
+    expect(manifest.palette?.colors.length).toBeLessThanOrEqual(5);
+    expect(manifest).toEqual(
+      generateEffect('shockwave', { seed: 2, colors: 5, metric: 'perceptual', shape: 'ground' })
+        .manifest,
+    );
+    expect(result.stdout).toContain('palette median-cut (');
+  });
+
+  it('writes per-frame PNGs with --pngs', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      [
+        'hit-flash',
+        '--seed',
+        '4',
+        '--size',
+        '16',
+        '--scale',
+        '2',
+        '--palette',
+        'gameboy',
+        '--frames',
+        '4',
+        '--pngs',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const outDir = path.join(cwd, 'hit-flash-4');
+    const framesDir = path.join(outDir, 'frames');
+    expect(existsSync(framesDir)).toBe(true);
+    expect(readdirSync(framesDir).sort()).toEqual([
+      'hit-flash_0.png',
+      'hit-flash_1.png',
+      'hit-flash_2.png',
+      'hit-flash_3.png',
+    ]);
+
+    const expected = generateEffect('hit-flash', {
+      seed: 4,
+      size: 16,
+      scale: 2,
+      palette: 'gameboy',
+      frames: 4,
+    });
+    expected.frames.forEach((frame, index) => {
+      const written = readPngFile(path.join(framesDir, `hit-flash_${index}.png`));
+      expect(imagesEqual(written, frame)).toBe(true);
+    });
+    expect(result.stdout).toContain(
+      `Wrote ${path.join('hit-flash-4', 'frames')}${path.sep} (4 frames)`,
+    );
+  });
+
+  it('prints a JSON summary with --json', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['lightning', '--seed', '6', '--strikes', '3', '-o', 'lightning-out', '--json'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const summary = parseJson<GenerateSummary>(result.stdout);
+    expect(summary.ok).toBe(true);
+    expect(summary.command).toBe('generate');
+    expect(summary.outputs).toHaveLength(1);
+
+    const output = summary.outputs[0]!;
+    const outDir = path.join(cwd, 'lightning-out');
+    expect(output.effect).toBe('lightning');
+    expect(output.outputDir).toBe(outDir);
+    expect(output.sheet).toBe(path.join(outDir, 'sheet.png'));
+    expect(output.metadata).toBe(path.join(outDir, 'sheet.json'));
+    expect(output.manifest).toBe(path.join(outDir, 'manifest.json'));
+    expect(output.framesDir).toBeNull();
+    expect(output.palette).toBeNull();
+    expect(output.settings).toEqual({
+      seed: 6,
+      size: 32,
+      frames: 4,
+      fps: 12,
+      palette: null,
+      colors: null,
+      metric: 'euclidean',
+      scale: 1,
+      columns: 2,
+      padding: 0,
+      format: 'phaser',
+      direction: 'horizontal',
+      facing: 'right',
+      shape: 'ring',
+      strikes: 3,
+    });
+    expect(output.layout).toEqual({
+      width: 64,
+      height: 64,
+      columns: 2,
+      rows: 2,
+      cellWidth: 32,
+      cellHeight: 32,
+    });
+    expect(output.frameDurationMs).toBe(83);
+    expect(output.durationMs).toBe(332);
+    expect(output.count).toBe(4);
+
+    const expected = generateEffect('lightning', { seed: 6, strikes: 3 });
+    expect(output.colors).toBe(expected.info.colors);
+    expect(output.peakFrame).toBe(expected.info.peakFrame);
+    expect(output.frames).toEqual(
+      expected.manifest.frames.map((frame) => ({ ...frame, file: null })),
+    );
+    expect(readManifest(outDir)).toEqual(expected.manifest);
+  });
+
+  it('reports frame file paths in --json when --pngs is set', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['debris', '--seed', '2', '--frames', '3', '--pngs', '--json', '-o', 'debris-out'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const output = parseJson<GenerateSummary>(result.stdout).outputs[0]!;
+    const framesDir = path.join(cwd, 'debris-out', 'frames');
+    expect(output.framesDir).toBe(framesDir);
+    expect(output.frames).toHaveLength(3);
+    for (const frame of output.frames) {
+      expect(frame.file).toBe(path.join(framesDir, `${frame.name}.png`));
+      expect(existsSync(frame.file!)).toBe(true);
+    }
+  });
+});
+
+describe('multiple effects', () => {
+  it('requires -o when generating more than one effect', async () => {
+    const cwd = freshDir();
+    const result = await run(['explosion', 'hit-flash'], cwd);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(
+      'vfx-forge: error: An output directory is required when generating multiple effects (use -o <dir>).\n',
+    );
+    expect(readdirSync(cwd)).toEqual([]);
+  });
+
+  it('writes one subdirectory per effect with --json', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['explosion', 'hit-flash', '-o', 'many', '--seed', '3', '--palette', 'pico8', '--json'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const summary = parseJson<GenerateSummary>(result.stdout);
+    expect(summary.outputs.map((output) => output.effect)).toEqual(['explosion', 'hit-flash']);
+    for (const output of summary.outputs) {
+      const expectedDir = path.join(cwd, 'many', `${output.effect}-3`);
+      expect(output.outputDir).toBe(expectedDir);
+      expect(existsSync(path.join(expectedDir, 'sheet.png'))).toBe(true);
+      expect(existsSync(path.join(expectedDir, 'sheet.json'))).toBe(true);
+      expect(existsSync(path.join(expectedDir, 'manifest.json'))).toBe(true);
+      expect(output.settings.seed).toBe(3);
+      expect(output.palette?.name).toBe('pico8');
+      expect(output.framesDir).toBeNull();
+    }
+    expect(readdirSync(path.join(cwd, 'many')).sort()).toEqual(['explosion-3', 'hit-flash-3']);
+  });
+
+  it('deduplicates repeated effect names while keeping order', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['debris', 'slash', 'debris', '-o', 'dedupe', '--json', '--seed', '2'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    const summary = parseJson<GenerateSummary>(result.stdout);
+    expect(summary.outputs.map((output) => output.effect)).toEqual(['debris', 'slash']);
+    expect(readdirSync(path.join(cwd, 'dedupe')).sort()).toEqual(['debris-2', 'slash-2']);
+  });
+
+  it('logs one block per effect in text mode and shares flags', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      [
+        'shockwave',
+        'slash',
+        '-o',
+        'bundle',
+        '--seed',
+        '5',
+        '--shape',
+        'ground',
+        '--direction',
+        'vertical',
+        '--scale',
+        '2',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain(
+      `shockwave -> ${path.join('bundle', 'shockwave-5')}: 6 frames (64x64 px, 83 ms/frame,`,
+    );
+    expect(result.stdout).toContain(
+      `slash -> ${path.join('bundle', 'slash-5')}: 6 frames (64x64 px, 83 ms/frame,`,
+    );
+    expect(readManifest(path.join(cwd, 'bundle', 'shockwave-5')).settings).toMatchObject({
+      seed: 5,
+      shape: 'ground',
+      direction: 'vertical',
+      scale: 2,
+    });
+    expect(readManifest(path.join(cwd, 'bundle', 'slash-5')).settings).toMatchObject({
+      seed: 5,
+      shape: 'ground',
+      direction: 'vertical',
+      scale: 2,
+    });
+  });
+});
+
+describe('validation errors', () => {
+  const CASES: ReadonlyArray<{ args: string[]; error: string }> = [
+    { args: [], error: 'Specify at least one effect to generate, or use --list to see every effect.' },
+    {
+      args: ['nuke'],
+      error:
+        'Unknown effect "nuke". Expected one of: explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, heal.',
+    },
+    { args: ['explosion', '--size', '4'], error: 'Invalid --size "4": expected an integer between 8 and 128.' },
+    { args: ['explosion', '--size', '12.5'], error: 'Invalid --size "12.5": expected an integer between 8 and 128.' },
+    { args: ['explosion', '--size', 'abc'], error: 'Invalid --size "abc": expected an integer between 8 and 128.' },
+    { args: ['explosion', '--frames', '0'], error: 'Invalid --frames "0": expected an integer between 1 and 64.' },
+    {
+      args: ['explosion', '--seed', '4294967296'],
+      error: 'Invalid --seed "4294967296": expected an integer between 0 and 4294967295.',
+    },
+    { args: ['explosion', '--fps', '0'], error: 'Invalid --fps "0": expected a number > 0.' },
+    { args: ['explosion', '--fps', 'fast'], error: 'Invalid --fps "fast": expected a number > 0.' },
+    {
+      args: ['explosion', '--metric', 'lab'],
+      error: 'Invalid --metric "lab": expected euclidean or perceptual.',
+    },
+    { args: ['explosion', '--scale', '0'], error: 'Invalid --scale "0": expected an integer >= 1.' },
+    { args: ['explosion', '--padding', '1.5'], error: 'Invalid --padding "1.5": expected an integer >= 0.' },
+    { args: ['explosion', '--columns', '0'], error: 'Invalid --columns "0": expected an integer >= 1.' },
+    {
+      args: ['explosion', '--columns', '9'],
+      error: 'columns (9) cannot exceed the number of frames (8).',
+    },
+    {
+      args: ['explosion', '--colors', '0'],
+      error: 'Invalid --colors "0": expected an integer between 1 and 65536.',
+    },
+    {
+      args: ['explosion', '--format', 'json'],
+      error: 'Invalid --format "json": expected one of phaser, godot, aseprite, unity.',
+    },
+    {
+      args: ['slash', '--direction', 'sideways'],
+      error: 'Invalid --direction "sideways": expected one of horizontal, vertical, diagonal.',
+    },
+    {
+      args: ['muzzle-flash', '--facing', 'diagonal'],
+      error: 'Invalid --facing "diagonal": expected one of right, left, up, down.',
+    },
+    {
+      args: ['shockwave', '--shape', 'dome'],
+      error: 'Invalid --shape "dome": expected one of ring, ground.',
+    },
+    {
+      args: ['lightning', '--strikes', '5'],
+      error: 'Invalid --strikes "5": expected an integer between 1 and 4.',
+    },
+    {
+      args: ['explosion', '--strikes', '9'],
+      error: 'Invalid --strikes "9": expected an integer between 1 and 4.',
+    },
+    {
+      args: ['explosion', '--palette', 'pico8', '--colors', '8'],
+      error: 'Specify either "colors" or "palette", not both.',
+    },
+    {
+      args: ['explosion', '--palette', ''],
+      error: 'Invalid --palette "": expected a palette name or a .hex/.gpl file path.',
+    },
+    {
+      args: ['explosion', '--palette', 'no-such-palette-xyz'],
+      error:
+        'Unknown palette "no-such-palette-xyz". Use a built-in palette (pico8, gameboy, endesga32, sweetie16) or a path to an existing .hex or .gpl file.',
+    },
+    {
+      args: ['explosion', '--palette', 'definitely-missing.hex'],
+      error:
+        'Unknown palette "definitely-missing.hex". Use a built-in palette (pico8, gameboy, endesga32, sweetie16) or a path to an existing .hex or .gpl file.',
+    },
+  ];
+
+  it.each(CASES)('fails cleanly for $args', async ({ args, error }) => {
+    const cwd = freshDir();
+    const result = await run(args, cwd);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(`vfx-forge: error: ${error}\n`);
+    expect(readdirSync(cwd)).toEqual([]);
+  });
+});
+
+describe('output target errors', () => {
+  it('rejects an output path that looks like a PNG file', async () => {
+    const cwd = freshDir();
+    const result = await run(['explosion', '-o', 'sheet.png'], cwd);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('vfx-forge: error: Output must be a directory (received "sheet.png").\n');
+    expect(readdirSync(cwd)).toEqual([]);
+    expect(existsSync(path.join(cwd, 'sheet.png'))).toBe(false);
+  });
+
+  it('rejects an -o path that is an existing file', async () => {
+    const cwd = freshDir();
+    writeFileSync(path.join(cwd, 'occupied'), 'keep me', 'utf8');
+    const result = await run(['explosion', '-o', 'occupied'], cwd);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('vfx-forge: error: Output must be a directory (received "occupied").\n');
+    expect(readFileSync(path.join(cwd, 'occupied'), 'utf8')).toBe('keep me');
+  });
+
+  it('rejects a default output directory that is an existing file', async () => {
+    const cwd = freshDir();
+    writeFileSync(path.join(cwd, 'explosion-1'), 'blocker', 'utf8');
+    const result = await run(['explosion'], cwd);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(
+      'vfx-forge: error: Output path "explosion-1" exists and is not a directory.\n',
+    );
+    expect(readdirSync(cwd)).toEqual(['explosion-1']);
+  });
+
+  it('checks every per-effect target before writing anything', async () => {
+    const cwd = freshDir();
+    mkdirSync(path.join(cwd, 'out'), { recursive: true });
+    writeFileSync(path.join(cwd, 'out', 'explosion-1'), 'blocker', 'utf8');
+    const result = await run(['explosion', 'hit-flash', '-o', 'out'], cwd);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(
+      `vfx-forge: error: Output path "${path.join('out', 'explosion-1')}" exists and is not a directory.\n`,
+    );
+    expect(readdirSync(path.join(cwd, 'out'))).toEqual(['explosion-1']);
+    expect(existsSync(path.join(cwd, 'out', 'hit-flash-1'))).toBe(false);
+  });
+});
+
+describe('JSON error envelope', () => {
+  const CASES: ReadonlyArray<{ args: string[]; error: string }> = [
+    {
+      args: ['nuke', '--json'],
+      error:
+        'Unknown effect "nuke". Expected one of: explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, heal.',
+    },
+    {
+      args: ['explosion', '--size', '4', '--json'],
+      error: 'Invalid --size "4": expected an integer between 8 and 128.',
+    },
+    {
+      args: ['explosion', 'hit-flash', '--json'],
+      error: 'An output directory is required when generating multiple effects (use -o <dir>).',
+    },
+    {
+      args: ['explosion', '--palette', 'pico8', '--colors', '8', '--json'],
+      error: 'Specify either "colors" or "palette", not both.',
+    },
+  ];
+
+  it.each(CASES)('reports errors on stdout for $args', async ({ args, error }) => {
+    const cwd = freshDir();
+    const result = await run(args, cwd);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe('');
+    expect(parseJson<unknown>(result.stdout)).toEqual({ ok: false, error });
+    expect(readdirSync(cwd)).toEqual([]);
+  });
+});
+
+describe('palette files', () => {
+  it('resolves a relative .hex palette against the CLI working directory', async () => {
+    const cwd = freshDir();
+    const palettePath = path.join(cwd, 'duo.hex');
+    writeFileSync(palettePath, '#ff0000\n#0000ff\n', 'utf8');
+
+    const result = await run(['hit-flash', '--palette', 'duo.hex', '--json'], cwd);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const output = parseJson<GenerateSummary>(result.stdout).outputs[0]!;
+    const outDir = path.join(cwd, 'hit-flash-1');
+    expect(output.outputDir).toBe(outDir);
+    expect(output.palette).toEqual({ name: 'duo', colors: ['#ff0000', '#0000ff'] });
+    expect(output.settings.palette).toBe(palettePath);
+
+    const expected = generateEffect('hit-flash', { palette: palettePath });
+    expect(readManifest(outDir)).toEqual(expected.manifest);
+    expect(imagesEqual(readPngFile(output.sheet), expected.sheet)).toBe(true);
+  });
+});

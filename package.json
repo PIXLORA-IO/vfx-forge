@@ -1,0 +1,88 @@
+{
+  "name": "vfx-forge",
+  "version": "1.0.0",
+  "description": "Bake seeded, palette-locked pixel-art VFX sprite sheets for games — explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, and heal — in one offline pass.",
+  "license": "MIT",
+  "author": "PIXLORA (https://pixlora.io.vn)",
+  "homepage": "https://github.com/PIXLORA-IO/vfx-forge#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PIXLORA-IO/vfx-forge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PIXLORA-IO/vfx-forge/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "vfx-forge": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "vfx",
+    "vfx-forge",
+    "pixel-art",
+    "game-vfx",
+    "procedural",
+    "sprite-sheet",
+    "particle",
+    "explosion",
+    "shockwave",
+    "lightning",
+    "muzzle-flash",
+    "beam",
+    "flame",
+    "heal",
+    "palette",
+    "pixel-snap",
+    "game-assets",
+    "gamedev",
+    "png",
+    "cli",
+    "typescript"
+  ],
+  "dependencies": {
+    "commander": "^12.1.0",
+    "pixel-snap": "git+https://github.com/PIXLORA-IO/pixel-snap.git#a80e91599629ff1b3b2f01e601d8dc5b8ba5782b"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.130",
+    "tsup": "^8.5.1",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  }
+}
