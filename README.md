@@ -865,6 +865,7 @@ npm run dev        # tsup --watch
 
 - `pixel-snap` is pinned to an exact GitHub commit in `package.json` and ships ESM, CJS, and `.d.ts` after its `prepare` build; installing from a clone therefore needs git and GitHub access.
 - GitHub Actions CI runs `typecheck`, `test`, `build`, and a CLI smoke check on **Node 18, 20, and 22** across **Ubuntu, Windows, and macOS**.
+- Releases are cut from `vX.Y.Z` tags: pushing a tag runs the `Publish` workflow (typecheck, tests, build, then `npm publish --provenance`), and every release is summarized in [CHANGELOG.md](CHANGELOG.md).
 - Tests use synthetic verification only — no binary fixtures, no network calls, and no wall-clock timing. CLI tests drive `runCli` in-process with captured streams and temporary directories.
 - The demo images in `assets/` are for documentation only and are regenerated with `generateEffect` as described in [Demo](#demo).
 

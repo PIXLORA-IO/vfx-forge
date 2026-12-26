@@ -118,8 +118,19 @@ By contributing, you agree that your contributions are licensed under the projec
 
 ## Releasing (maintainers)
 
-1. Update the version in both `package.json` and `src/version.ts` (they must stay in sync).
+Releases are published to npm from GitHub Actions by the `Publish` workflow (`.github/workflows/publish.yml`).
+
+1. Update the version in both `package.json` and `src/version.ts` (they must stay in sync), and move the `CHANGELOG.md` entries out of `Unreleased`.
 2. Run `npm run typecheck`, `npm test`, and `npm run build`.
 3. Smoke-test the bundled CLI: `node dist/cli.js --version` and a sample generation such as `node dist/cli.js explosion hit-flash --seed 7 --palette pico8 -o ./demo-out`.
-4. Publish with `npm publish` (`prepublishOnly` re-runs typecheck, tests, and build).
-5. Tag the release on GitHub.
+4. Commit the release, then tag it and push the tag:
+
+   ```bash
+   git tag -a v1.1.0 -m "vfx-forge 1.1.0"
+   git push origin v1.1.0
+   ```
+
+5. The tag push triggers the `Publish` workflow: it checks that the tag matches `package.json`, installs dependencies, then runs `npm publish --provenance --access public` (`prepublishOnly` re-runs typecheck, tests, and build). The workflow needs an `NPM_TOKEN` repository secret — an npm granular access token with read/write access to `vfx-forge` and 2FA bypass enabled.
+6. Create the matching GitHub release from the tag and paste the `CHANGELOG.md` section into its notes.
+
+To publish manually instead, run `npm publish` from a clean checkout with a valid npm login (`prepublishOnly` guards the gate).
