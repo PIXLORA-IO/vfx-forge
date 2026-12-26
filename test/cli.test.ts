@@ -91,9 +91,13 @@ describe('version and help', () => {
       '--json',
       'Examples:',
       'Per-effect options:',
-      'built-in effects: 12 classics plus 16 themes x 18 forms',
+      'built-in effects: 15 classics plus 16 themes x 20 forms',
       'ice-nova',
       'fire-beam',
+      'fireball',
+      'flame-breath',
+      'fire-rain',
+      'fire-shield',
       '--direction <horizontal|vertical|diagonal>',
       '--shape <ring|ground>',
       '--strikes <1-4>',
@@ -109,8 +113,8 @@ describe('--list', () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toBe('');
     const lines = result.stdout.trimEnd().split('\n');
-    expect(lines).toHaveLength(300);
-    expect(lines.slice(0, 12)).toEqual([
+    expect(lines).toHaveLength(335);
+    expect(lines.slice(0, 15)).toEqual([
       'explosion       default  8 frames  Seeded fireball with a white-hot core, cooling smoke, and flying sparks.',
       'hit-flash       default  4 frames  Instant impact star with four long cardinal spikes and short diagonals.',
       'shockwave       default  6 frames  Expanding energy ring that thins, breaks apart, and dithers away. [params: shape]',
@@ -123,30 +127,42 @@ describe('--list', () => {
       'spark-burst     default  6 frames  Radial spray of hot streak sparks bursting outward from a central pop.',
       'smoke-puff      default  7 frames  Billowing smoke cluster that swells, drifts upward, and dissolves.',
       'heal            default  7 frames  Rising plus-shaped sparkles over a soft ground ring that dithers away.',
+      'fireball        default  6 frames  Aimed fireball with a white-hot head, swaying flame tail, and trailing sparks. [params: facing]',
+      'firewall        default  7 frames  Row of flame tongues flaring up across the ground with drifting embers.',
+      'flame-breath    default  7 frames  Directional cone of fire blasted from a white-hot mouth that recedes into embers. [params: facing]',
     ]);
-    expect(lines[12]).toBe(
+    expect(lines[15]).toBe(
       'fire-burst      default  6 frames  Fire burst: radial streaks bursting outward from a central pop.',
     );
-    expect(lines[13]).toBe(
+    expect(lines[16]).toBe(
       'fire-nova       default  6 frames  Fire nova: expanding energy ring with a shrinking core flash and a dithered echo.',
     );
-    expect(lines[14]).toBe(
+    expect(lines[17]).toBe(
       'fire-wave       default  6 frames  Fire wave: expanding shockwave that thins, cracks, and dithers away. [params: shape]',
     );
-    expect(lines[15]).toBe(
+    expect(lines[18]).toBe(
       'fire-beam       default  5 frames  Fire beam: focused beam with a bright core, halo, and pulsing dithered glow. [params: direction]',
     );
-    expect(lines[80]).toBe(
+    expect(lines[33]).toBe(
+      'fire-rain       default  7 frames  Fire rain: streaks of energy raining down from above and bursting on the ground.',
+    );
+    expect(lines[34]).toBe(
+      'fire-shield     default  6 frames  Fire shield: protective dome barrier that shimmers, pulses, and dithers away.',
+    );
+    expect(lines[89]).toBe(
       'storm-chain     default  4 frames  Storm chain: branching arcs of energy cracking outward from the center. [params: strikes]',
     );
-    expect(lines[148]).toBe(
+    expect(lines[165]).toBe(
       'shadow-vortex   default  7 frames  Shadow vortex: spiral arms of particles swirling into a glowing eye.',
     );
-    expect(lines[225]).toBe(
+    expect(lines[250]).toBe(
       'gold-trail      default  5 frames  Gold trail: directional comet head dragging a tapering, sparking trail. [params: direction]',
     );
-    expect(lines[299]).toBe(
+    expect(lines[332]).toBe(
       'wind-shatter    default  6 frames  Wind shatter: ring that cracks into drifting arc fragments and dithers apart.',
+    );
+    expect(lines[334]).toBe(
+      'wind-shield     default  6 frames  Wind shield: protective dome barrier that shimmers, pulses, and dithers away.',
     );
 
     const effects = listEffects();
@@ -652,7 +668,7 @@ describe('validation errors', () => {
     {
       args: ['nuke'],
       error:
-        'Unknown effect "nuke". Expected one of 300 built-in effects; use --list or listEffects() to list them.',
+        'Unknown effect "nuke". Expected one of 335 built-in effects; use --list or listEffects() to list them.',
     },
     { args: ['explosion', '--size', '4'], error: 'Invalid --size "4": expected an integer between 8 and 128.' },
     { args: ['explosion', '--size', '12.5'], error: 'Invalid --size "12.5": expected an integer between 8 and 128.' },
@@ -786,7 +802,7 @@ describe('JSON error envelope', () => {
     {
       args: ['nuke', '--json'],
       error:
-        'Unknown effect "nuke". Expected one of 300 built-in effects; use --list or listEffects() to list them.',
+        'Unknown effect "nuke". Expected one of 335 built-in effects; use --list or listEffects() to list them.',
     },
     {
       args: ['explosion', '--size', '4', '--json'],

@@ -10,7 +10,10 @@ import type {
 import { renderBeam } from './effects/beam';
 import { renderDebris } from './effects/debris';
 import { renderExplosion } from './effects/explosion';
+import { renderFireball } from './effects/fireball';
+import { renderFirewall } from './effects/firewall';
 import { renderFlame } from './effects/flame';
+import { renderFlameBreath } from './effects/flame-breath';
 import { renderHeal } from './effects/heal';
 import { renderHitFlash } from './effects/hit-flash';
 import { renderLightning } from './effects/lightning';
@@ -37,6 +40,9 @@ const BASE_RENDERERS: Record<BaseEffectName, Renderer> = {
   'spark-burst': renderSparkBurst,
   'smoke-puff': renderSmokePuff,
   heal: renderHeal,
+  fireball: renderFireball,
+  firewall: renderFirewall,
+  'flame-breath': renderFlameBreath,
 };
 
 function isBaseEffectName(value: string): value is BaseEffectName {

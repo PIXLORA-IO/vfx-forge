@@ -57,6 +57,9 @@ src/
         ├── spark-burst.ts  Radial streaks bursting from a central pop
         ├── smoke-puff.ts   Billowing smoke cluster that drifts upward
         ├── heal.ts       Rising plus-shaped sparkles over a ground ring
+        ├── fireball.ts   Aimed fireball with a white-hot head and streaming flame tail
+        ├── firewall.ts   Row of flame tongues flaring up across the ground
+        ├── flame-breath.ts  Directional cone of fire blasted from a white-hot mouth
         └── themed/       Shared themed form renderers (one file per form, plus shared.ts helpers)
 test/                     Vitest suites (helpers, rng, draw, effects, pipeline, custom, CLI)
 assets/                   README logo and demo images
@@ -126,8 +129,8 @@ Releases are published to npm from GitHub Actions by the `Publish` workflow (`.g
 4. Commit the release, then tag it and push the tag:
 
    ```bash
-   git tag -a v1.1.0 -m "vfx-forge 1.1.0"
-   git push origin v1.1.0
+   git tag -a v1.2.0 -m "vfx-forge 1.2.0"
+   git push origin v1.2.0
    ```
 
 5. The tag push triggers the `Publish` workflow: it checks that the tag matches `package.json`, installs dependencies, then runs `npm publish --provenance --access public` (`prepublishOnly` re-runs typecheck, tests, and build). The workflow needs an `NPM_TOKEN` repository secret — an npm granular access token with read/write access to `vfx-forge` and 2FA bypass enabled.

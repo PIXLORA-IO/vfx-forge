@@ -35,6 +35,9 @@ export const BASE_EFFECT_NAMES = [
   'spark-burst',
   'smoke-puff',
   'heal',
+  'fireball',
+  'firewall',
+  'flame-breath',
 ] as const;
 
 export type BaseEffectName = (typeof BASE_EFFECT_NAMES)[number];
@@ -79,6 +82,8 @@ export const FORM_NAMES = [
   'trail',
   'cyclone',
   'shatter',
+  'rain',
+  'shield',
 ] as const;
 
 export type EffectForm = (typeof FORM_NAMES)[number];
@@ -86,7 +91,7 @@ export type EffectForm = (typeof FORM_NAMES)[number];
 /** Themed effect name in `<theme>-<form>` form, e.g. "ice-nova" or "shadow-vortex". */
 export type ThemedEffectName = `${EffectTheme}-${EffectForm}`;
 
-/** Every built-in effect: the 12 classic effects plus all 16 x 18 themed combinations (300 total). */
+/** Every built-in effect: the 15 classic effects plus all 16 x 20 themed combinations (335 total). */
 export type EffectName = BaseEffectName | ThemedEffectName;
 
 /** All built-in effect names: classics first, then themed effects in theme-major catalog order. */
@@ -132,7 +137,7 @@ export interface EffectOptions {
   format?: MetadataFormat;
   /** Slash, beam, trail, and themed slash/beam/trail orientation (also passed to custom renderers). Defaults to "horizontal". */
   direction?: SlashDirection;
-  /** Muzzle-flash only: firing direction (also passed to custom renderers). Defaults to "right". */
+  /** Muzzle-flash, fireball, and flame-breath only: firing direction (also passed to custom renderers). Defaults to "right". */
   facing?: FacingDirection;
   /** Shockwave and themed wave only: circle ring or squashed ground ellipse (also passed to custom renderers). Defaults to "ring". */
   shape?: ShockwaveShape;

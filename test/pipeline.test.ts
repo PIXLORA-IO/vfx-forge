@@ -589,7 +589,7 @@ describe('determinism and raw equivalence', () => {
   });
 
   it('keeps raw frames identical to renderEffect without palette or scale', () => {
-    expect(EFFECT_NAMES).toHaveLength(300);
+    expect(EFFECT_NAMES).toHaveLength(335);
     for (const effect of EFFECT_NAMES) {
       const generated = generateEffect(effect, { seed: 13 });
       const raw = renderEffect(effect, { seed: 13 });

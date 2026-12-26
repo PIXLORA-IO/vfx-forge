@@ -93,6 +93,21 @@ const BASE_EFFECT_META: Record<BaseEffectName, EffectMeta> = {
     defaultFrames: 7,
     params: [],
   },
+  fireball: {
+    summary: 'Aimed fireball with a white-hot head, swaying flame tail, and trailing sparks.',
+    defaultFrames: 6,
+    params: ['facing'],
+  },
+  firewall: {
+    summary: 'Row of flame tongues flaring up across the ground with drifting embers.',
+    defaultFrames: 7,
+    params: [],
+  },
+  'flame-breath': {
+    summary: 'Directional cone of fire blasted from a white-hot mouth that recedes into embers.',
+    defaultFrames: 7,
+    params: ['facing'],
+  },
 };
 
 function themedMeta(theme: EffectThemeDescriptor, form: EffectFormDescriptor): EffectMeta {

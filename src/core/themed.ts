@@ -10,9 +10,11 @@ import { renderMotes } from './effects/themed/motes';
 import { renderNova } from './effects/themed/nova';
 import { renderOrb } from './effects/themed/orb';
 import { renderPillar } from './effects/themed/pillar';
+import { renderRain } from './effects/themed/rain';
 import { renderRune } from './effects/themed/rune';
 import { renderShatter } from './effects/themed/shatter';
 import { renderShards } from './effects/themed/shards';
+import { renderShield } from './effects/themed/shield';
 import { renderSlash } from './effects/themed/slash';
 import { renderTrail } from './effects/themed/trail';
 import { renderVortex } from './effects/themed/vortex';
@@ -150,6 +152,18 @@ export const EFFECT_FORMS: readonly EffectFormDescriptor[] = Object.freeze(
         defaultFrames: 6,
         params: [],
       },
+      {
+        name: 'rain',
+        summary: 'streaks of energy raining down from above and bursting on the ground',
+        defaultFrames: 7,
+        params: [],
+      },
+      {
+        name: 'shield',
+        summary: 'protective dome barrier that shimmers, pulses, and dithers away',
+        defaultFrames: 6,
+        params: [],
+      },
     ] as EffectFormDescriptor[]
   ).map((form) => Object.freeze({ ...form, params: Object.freeze([...form.params]) })),
 );
@@ -173,6 +187,8 @@ const FORM_RENDERERS: Record<EffectForm, ThemedRenderer> = {
   trail: renderTrail,
   cyclone: renderCyclone,
   shatter: renderShatter,
+  rain: renderRain,
+  shield: renderShield,
 };
 
 /** Renders a themed effect by binding its theme ramp to the shared form renderer. */

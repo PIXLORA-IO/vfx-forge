@@ -6,7 +6,7 @@
 
 <p align="center">
   An open-source CLI and TypeScript library from <a href="https://pixlora.io.vn">PIXLORA</a>.<br />
-  Generate explosions, muzzle flashes, energy beams, flames, shockwaves, slashes, lightning bolts, smoke puffs, healing sparkles, and 288 themed effects (fire, ice, storm, arcane, shadow, and more) as deterministic, frame-by-frame pixel-art sprite sheets with engine-ready metadata — in one offline pass.<br />
+  Generate explosions, fireballs, flame breath, firewalls, muzzle flashes, energy beams, flames, shockwaves, slashes, lightning bolts, smoke puffs, healing sparkles, and 320 themed effects (fire, ice, storm, arcane, shadow, and more) as deterministic, frame-by-frame pixel-art sprite sheets with engine-ready metadata — in one offline pass.<br />
   Pure JavaScript. Zero native dependencies. No external AI APIs.
 </p>
 
@@ -79,11 +79,18 @@ npx vfx-forge lightning --strikes 2 --size 40 -o ./out
 npx vfx-forge muzzle-flash --facing left --palette pico8
 npx vfx-forge beam --direction vertical --scale 2
 
+# Fire effects: aimed fireball, ground firewall, and directional flame breath
+npx vfx-forge fireball --facing left --palette pico8 --pngs
+npx vfx-forge firewall --size 48 --colors 8
+npx vfx-forge flame-breath --facing down --scale 2
+
 # Themed effects: any <theme>-<form> pair, e.g. ice-nova or shadow-vortex
 npx vfx-forge ice-nova --palette pico8 --pngs
 npx vfx-forge fire-beam --direction diagonal --scale 2
 npx vfx-forge storm-chain --strikes 3 -o ./out
 npx vfx-forge gold-trail --direction vertical --palette sweetie16
+npx vfx-forge fire-rain --palette pico8
+npx vfx-forge fire-shield --size 48 --pngs
 
 # Several effects at once -> ./vfx-out/<effect>-<seed>/
 npx vfx-forge explosion hit-flash debris -o ./vfx-out --palette pico8
@@ -99,11 +106,11 @@ node -e "const { generateEffect, writeEffectOutput } = require('vfx-forge'); wri
 
 ## Demo
 
-### The twelve classics
+### The fifteen classics
 
-All twelve classic effects generated with the same settings — `seed: 7`, `size: 32`, `palette: "pico8"`, `scale: 2` (64 px cells), each at its default frame count — and composited on a `#0d1117` backdrop (564×836):
+All fifteen classic effects generated with the same settings — `seed: 7`, `size: 32`, `palette: "pico8"`, `scale: 2` (64 px cells), each at its default frame count — and composited on a `#0d1117` backdrop (564×1040):
 
-<img src="assets/demo-sheet.png" alt="Contact sheet of the twelve classic vfx-forge effects — explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, and heal — shown frame by frame on a dark background" width="564" />
+<img src="assets/demo-sheet.png" alt="Contact sheet of the fifteen classic vfx-forge effects — explosion, hit-flash, shockwave, slash, lightning, debris, muzzle-flash, beam, flame, spark-burst, smoke-puff, heal, fireball, firewall, and flame-breath — shown frame by frame on a dark background" width="564" />
 
 | Effect | Frames | Preview (564×88) |
 | :--- | :---: | :--- |
@@ -119,8 +126,11 @@ All twelve classic effects generated with the same settings — `seed: 7`, `size
 | `spark-burst` | 6 | <img src="assets/demo-spark-burst.png" alt="Six-frame pixel-art radial spray of hot streak sparks bursting outward from a central pop" width="520" /> |
 | `smoke-puff` | 7 | <img src="assets/demo-smoke-puff.png" alt="Seven-frame pixel-art billowing smoke cluster that swells, drifts upward, and dissolves" width="520" /> |
 | `heal` | 7 | <img src="assets/demo-heal.png" alt="Seven-frame pixel-art healing effect with rising plus-shaped mint-green sparkles over a soft ground ring that dithers away" width="520" /> |
+| `fireball` | 6 | <img src="assets/demo-fireball.png" alt="Six-frame pixel-art fireball with a white-hot head, swaying flame tail, and trailing sparks that cool and dissolve" width="520" /> |
+| `firewall` | 7 | <img src="assets/demo-firewall.png" alt="Seven-frame pixel-art wall of flame tongues flaring up across the ground with drifting embers that burns down" width="520" /> |
+| `flame-breath` | 7 | <img src="assets/demo-flame-breath.png" alt="Seven-frame pixel-art cone of fire blasted from a white-hot mouth that widens, recedes, and dissolves into embers" width="520" /> |
 
-- Every strip is the effect's default frame count (`explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7), padded to the same 8-column width so the previews line up with the overview sheet.
+- Every strip is the effect's default frame count (`explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7, `fireball` 6, `firewall` 7, `flame-breath` 7), padded to the same 8-column width so the previews line up with the overview sheet.
 - All frames are locked to the built-in `pico8` palette (16 colors); `scale: 2` enlarges each 32×32 logical frame to a 64×64 pixel-art cell, and the default `12` FPS gives `83 ms` frame durations.
 - The last frame of every effect except `lightning` is empty, and `lightning` ends on a sparse dither ghost, so playback cleanly returns to nothing when looping.
 - Because `pico8` has no green, `heal` previews in pale white-toned sparkles here; the canonical `HEAL_RAMP` greens show with no palette lock or a green-capable palette.
@@ -134,7 +144,7 @@ All 16 themes (columns, in catalog order: `fire`, `ice`, `water`, `storm`, `natu
 
 - No palette lock is applied here so each theme's canonical ramp shows: fire orange and gold, ice and water blues, nature and poison greens, holy and gold yellows, shadow, arcane and plasma violets and magentas, blood reds, ghost and wind teals, lava embers, and earth browns.
 - Every themed effect works with any palette lock too — e.g. `vfx-forge ice-nova --palette pico8` remaps `ICE_RAMP` onto PICO-8.
-- The other 8 forms (`wave`, `beam`, `geyser`, `cloud`, `motes`, `flare`, `chain`, `trail`) follow the same `<theme>-<form>` naming; run `vfx-forge --list` to see all 300 effects.
+- The other 10 forms (`wave`, `beam`, `geyser`, `cloud`, `motes`, `flare`, `chain`, `trail`, `rain`, `shield`) follow the same `<theme>-<form>` naming; run `vfx-forge --list` to see all 335 effects.
 
 ## Effect catalog
 
@@ -152,12 +162,15 @@ All 16 themes (columns, in catalog order: `fire`, `ice`, `water`, `storm`, `natu
 | `spark-burst` | 6 | — | Radial spray of hot streak sparks bursting outward from a central pop. |
 | `smoke-puff` | 7 | — | Billowing smoke cluster that swells, drifts upward, and dissolves. |
 | `heal` | 7 | — | Rising plus-shaped sparkles over a soft ground ring that dithers away. |
+| `fireball` | 6 | `facing`: `right` (default), `left`, `up`, or `down` | Aimed fireball with a white-hot head, swaying flame tail, and trailing sparks. |
+| `firewall` | 7 | — | Row of flame tongues flaring up across the ground with drifting embers. |
+| `flame-breath` | 7 | `facing`: `right` (default), `left`, `up`, or `down` | Directional cone of fire blasted from a white-hot mouth that recedes into embers. |
 
 Every renderer draws each frame from normalized time `t = index / (frames - 1)` (`0` on the first frame, `1` on the last; a single-frame effect sits at `0.5`), seeded with `createRng(mixSeed(seed, salt))` plus stateless `hash2` for dissolve holes, dither patterns, and breakups.
 
-### Themed effects: 16 themes × 18 forms
+### Themed effects: 16 themes × 20 forms
 
-There are **300 built-in effects**: the 12 classics above plus **288 themed effects**, one for every `<theme>-<form>` pair. The theme picks the canonical color ramp and the form picks the motion and silhouette, so `ice-nova`, `fire-nova`, `shadow-nova`, and `plasma-nova` share one renderer drawn with different ramps.
+There are **335 built-in effects**: the 15 classics above plus **320 themed effects**, one for every `<theme>-<form>` pair. The theme picks the canonical color ramp and the form picks the motion and silhouette, so `ice-nova`, `fire-nova`, `shadow-nova`, and `plasma-nova` share one renderer drawn with different ramps.
 
 | Theme | Ramp | Look |
 | --- | --- | --- |
@@ -198,11 +211,13 @@ There are **300 built-in effects**: the 12 classics above plus **288 themed effe
 | `trail` | 5 | `direction`: `horizontal` (default), `vertical`, or `diagonal` | Directional comet head dragging a tapering, sparking trail. |
 | `cyclone` | 7 | — | Swirling funnel that widens at the top and kicks up ground dust. |
 | `shatter` | 6 | — | Ring that cracks into drifting arc fragments and dithers apart. |
+| `rain` | 7 | — | Streaks of energy raining down from above and bursting on the ground. |
+| `shield` | 6 | — | Protective dome barrier that shimmers, pulses, and dithers away. |
 
 Themed renderer notes:
 
 - **Shared forms** — each form module in `src/core/effects/themed/` takes `(ctx, ramp)`; every pixel is picked from that ramp's tiers, so one form renders in any theme's colors and palette locks behave identically to the classics.
-- **Catalog exports** — `EFFECT_THEMES` and `EFFECT_FORMS` (labels, summaries, default frames, and params) and `THEME_RAMPS` are exported for tooling, and `listEffects()` / `vfx-forge --list` enumerate all 300 names.
+- **Catalog exports** — `EFFECT_THEMES` and `EFFECT_FORMS` (labels, summaries, default frames, and params) and `THEME_RAMPS` are exported for tooling, and `listEffects()` / `vfx-forge --list` enumerate all 335 names.
 - **Per-effect params** — `wave` honors `shape`, `beam`/`slash`/`trail` honor `direction`, and `chain` honors `strikes`; other options are validated for every effect exactly like the classics.
 - **Clean endings** — every themed form except `chain` ends on an empty last frame; `chain` ends on a sparse dither ghost (like `lightning`), so loops return cleanly to nothing.
 
@@ -220,15 +235,18 @@ Themed renderer notes:
 - **`spark-burst`** — a central `FIRE_RAMP[0]` pop that fades by `t = 0.42`, then `clamp(round(size / 2.1), 8, 20)` streak sparks fly radially on eased paths with trails `0.32–0.55 ×` their speed. Streaks are rasterized as Bresenham lines, colored from white-hot head to orange tail (cooling as each spark ages), and hash-dissolve from the tail after 62% of the spark's life. The last frame is empty.
 - **`smoke-puff`** — `clamp(round(size / 3.8), 6, 10)` overlapping puffs spiral out from `0.04–0.17 × size`, each swelling with `easeOutCubic(t / 0.8)` while drifting upward `0.16–0.34 × size` with a small sine wobble. Shading blends the nearest-puff depth, a top-left light offset, and hash grain across `SMOKE_RAMP`; a hash dissolve opens holes as the cloud thins out with `smoothstep(0.52, 0.97, t)`. The last frame is empty.
 - **`heal`** — a checker-dithered, `0.42`-squashed ground ring at `y = 0.74 × size` expands with `easeOutCubic(t / 0.7)` and dithers out by `t = 0.72`; meanwhile `clamp(round(size / 3.2), 6, 14)` plus-shaped sparkles (compact 3-px pluses and wide 5-px crosses) rise `0.34–0.56 × size` on staggered births — the final two held back to carry the tail — and dither away at the end of their lives. Colors come from `HEAL_RAMP`. The last frame is empty.
+- **`fireball`** — aimed along the facing axis (`right`, `left`, `up`, or `down`): a seeded head (`0.175 × size` radius, jittered `0.92–1.08`) drifts forward from `0.02 × size` to `0.14 × size` with `easeOutCubic(t / 0.85)` while a `0.4 × size` tail tapers behind it as `(1 - q)^0.72`, sways on a sine spine, and cools from `FIRE_RAMP[1]` at the head to `FIRE_RAMP[5]` at the tip. The head is white-hot at the core (`FIRE_RAMP[0]`), grows in over `t / 0.2`, and both parts burn down and hash-dissolve from the tail tip under `smoothstep(0.58, 0.96, t)`; `clamp(round(size / 10), 2, 5)` sparks stream off the tail. The last frame is empty.
+- **`firewall`** — `clamp(round(size / 5), 4, 8)` flame tongues stand on a glowing base line at `y = 0.86 × size` (taller toward the center), each with a staggered `0–0.16` growth delay, `easeOutCubic((t - delay) / 0.26)` flare-up, double-sine sway, and heat bands from `FIRE_RAMP[0]` at the hot base center to `FIRE_RAMP[5]` at the cool tips and edges; a min-heat grid merges overlapping tongues. The base band fades from `t = 0.42`, tongues shrink under `smoothstep(0.56, 0.98, t)` and hash-dissolve, and `clamp(round(size / 6), 3, 8)` embers drift upward. The last frame is empty.
+- **`flame-breath`** — aimed along the facing axis from a mouth `0.28 × size` behind center: a white-hot flare marks the mouth while a widening cone (`0.72–0.78 × size` long, up to `0.3–0.34 × size` half-width) grows in over `t / 0.26`, flickers with a sine-wobbled edge, and cools from `FIRE_RAMP[0]` near the mouth to `FIRE_RAMP[5]` at the tip. During `smoothstep(0.52, 0.97, t)` the cone recedes and hash-dissolves from the far end inward, and `clamp(round(size / 9), 2, 5)` sparks shoot forward. The last frame is empty.
 
 ## Features
 
-- **300 built-in effects** — 12 classic combat & impact effects (`explosion`, `hit-flash`, `shockwave`, `slash`, `lightning`, `debris`, `muzzle-flash`, `beam`, `flame`, `spark-burst`, `smoke-puff`, `heal`) plus 288 themed effects from 16 themes × 18 forms, each a pure procedural pixel-art renderer.
+- **335 built-in effects** — 15 classic combat & impact effects (`explosion`, `hit-flash`, `shockwave`, `slash`, `lightning`, `debris`, `muzzle-flash`, `beam`, `flame`, `spark-burst`, `smoke-puff`, `heal`, `fireball`, `firewall`, `flame-breath`) plus 320 themed effects from 16 themes × 20 forms, each a pure procedural pixel-art renderer.
 - **Deterministic and seeded** — the same seed and options always produce byte-identical frames; change the seed to get a new variant.
 - **One-pass pipeline** — option validation, seeded rendering, palette locking, integer upscaling, sheet packing, engine metadata, and manifest in a single offline call.
 - **Palette lock** — built-in palettes (`pico8`, `gameboy`, `endesga32`, `sweetie16`), custom `.hex`/`.gpl` files, inline palettes, or one shared Median-Cut palette for the whole animation (`--colors <n>`), with Euclidean or perceptual distance.
 - **Canonical ramps** — every effect draws with fixed hot-to-cool color ramps, one per theme (`FIRE_RAMP`, `ICE_RAMP`, `ARCANE_RAMP`, …; `THEME_RAMPS` maps theme names to ramps); with no palette lock the output keeps those canonical colors.
-- **Per-effect parameters** — `direction` for `slash`, `beam`, `trail`, and their themed variants; `facing` for `muzzle-flash`; `shape` for `shockwave` and themed `wave`; `strikes` for `lightning` and themed `chain`. Every option is validated up front, including per-effect options that the selected effect does not use.
+- **Per-effect parameters** — `direction` for `slash`, `beam`, `trail`, and their themed variants; `facing` for `muzzle-flash`, `fireball`, and `flame-breath`; `shape` for `shockwave` and themed `wave`; `strikes` for `lightning` and themed `chain`. Every option is validated up front, including per-effect options that the selected effect does not use.
 - **Custom effects** — `defineEffect` + `generateCustomEffect` run your own deterministic `render(ctx)` through the same palette lock, upscale, packing, metadata, and manifest pipeline as the built-in effects; authoring helpers (`frameTime`, `dither`, RNG, math, drawing, ramps) are exported.
 - **Engine-ready packing** — uniform grid packing with `--columns`, `--padding`, per-frame durations from `--fps`, frame names `<effect>_<index>`, and Phaser, Godot, Aseprite, or Unity metadata branded with `vfx-forge`.
 - **Per-frame PNGs** — `--pngs` writes every final frame to `frames/<name>.png`.
@@ -262,7 +280,7 @@ Effects render with these fixed ramps before any palette lock. All are exported 
 
 | Ramp | Colors (hot/bright → cool/dark) | Used by |
 | --- | --- | --- |
-| `FIRE_RAMP` | `#fff8dc`, `#ffe066`, `#ffb020`, `#f26522`, `#b32424`, `#5c1a1b` | explosion, hit-flash, debris embers, muzzle-flash, flame, spark-burst, `fire-*` |
+| `FIRE_RAMP` | `#fff8dc`, `#ffe066`, `#ffb020`, `#f26522`, `#b32424`, `#5c1a1b` | explosion, hit-flash, debris embers, muzzle-flash, flame, fireball, firewall, flame-breath, spark-burst, `fire-*` |
 | `SMOKE_RAMP` | `#c9d1de`, `#8b95a8`, `#586174`, `#343b4a` | explosion, smoke-puff |
 | `ENERGY_RAMP` | `#ffffff`, `#c8f4ff`, `#5bc8ff`, `#2f7fe0`, `#1f3f8f` | shockwave, lightning, beam, `storm-*` |
 | `SLASH_RAMP` | `#ffffff`, `#d7f4ff`, `#8fd0ff`, `#4f7fd0` | slash |
@@ -325,7 +343,7 @@ Example Godot metadata from `vfx-forge explosion --seed 7 --palette pico8 --scal
     { "index": 1, "name": "explosion_1", "region": { "x": 64, "y": 0, "width": 64, "height": 64 }, "duration": 0.083 }
   ],
   "animations": [{ "name": "default", "frames": [0, 1, 2, 3, 4, 5, 6, 7], "loop": true }],
-  "meta": { "app": "vfx-forge", "version": "1.1.0" }
+  "meta": { "app": "vfx-forge", "version": "1.2.0" }
 }
 ```
 
@@ -335,7 +353,7 @@ Example Godot metadata from `vfx-forge explosion --seed 7 --palette pico8 --scal
 Usage: vfx-forge [options] [effects...]
 ```
 
-Effect names are matched case-insensitively. `--list` prints the catalog and ignores effect names. It prints one aligned line per effect — 300 lines, abridged here after `fire-beam` and before `wind-shatter`:
+Effect names are matched case-insensitively. `--list` prints the catalog and ignores effect names. It prints one aligned line per effect — 335 lines, abridged here after `fire-shield` and before `wind-shatter`:
 
 ```text
 explosion       default  8 frames  Seeded fireball with a white-hot core, cooling smoke, and flying sparks.
@@ -350,12 +368,18 @@ flame           default  8 frames  Anchored flame with swaying tongues and risin
 spark-burst     default  6 frames  Radial spray of hot streak sparks bursting outward from a central pop.
 smoke-puff      default  7 frames  Billowing smoke cluster that swells, drifts upward, and dissolves.
 heal            default  7 frames  Rising plus-shaped sparkles over a soft ground ring that dithers away.
+fireball        default  6 frames  Aimed fireball with a white-hot head, swaying flame tail, and trailing sparks. [params: facing]
+firewall        default  7 frames  Row of flame tongues flaring up across the ground with drifting embers.
+flame-breath    default  7 frames  Directional cone of fire blasted from a white-hot mouth that recedes into embers. [params: facing]
 fire-burst      default  6 frames  Fire burst: radial streaks bursting outward from a central pop.
 fire-nova       default  6 frames  Fire nova: expanding energy ring with a shrinking core flash and a dithered echo.
 fire-wave       default  6 frames  Fire wave: expanding shockwave that thins, cracks, and dithers away. [params: shape]
 fire-beam       default  5 frames  Fire beam: focused beam with a bright core, halo, and pulsing dithered glow. [params: direction]
+fire-rain       default  7 frames  Fire rain: streaks of energy raining down from above and bursting on the ground.
+fire-shield     default  6 frames  Fire shield: protective dome barrier that shimmers, pulses, and dithers away.
 ...
 wind-shatter    default  6 frames  Wind shatter: ring that cracks into drifting arc fragments and dithers apart.
+wind-shield     default  6 frames  Wind shield: protective dome barrier that shimmers, pulses, and dithers away.
 ```
 
 ### Options
@@ -376,7 +400,7 @@ wind-shatter    default  6 frames  Wind shatter: ring that cracks into drifting 
 | `--padding <n>` | `0` | Transparent padding between packed cells (`>= 0`). |
 | `--format <format>` | `phaser` | Metadata format: `phaser`, `godot`, `aseprite`, or `unity`. |
 | `--direction <direction>` | `horizontal` | `slash`, `beam`, `trail`, and their themed variants: `horizontal`, `vertical`, or `diagonal`. |
-| `--facing <facing>` | `right` | Muzzle-flash only: `right`, `left`, `up`, or `down`. |
+| `--facing <facing>` | `right` | `muzzle-flash`, `fireball`, and `flame-breath` only: `right`, `left`, `up`, or `down`. |
 | `--shape <shape>` | `ring` | `shockwave` and themed `wave`: `ring` or `ground`. |
 | `--strikes <n>` | `1` | `lightning` and themed `chain`: parallel bolts per frame (`1`–`4`). |
 | `--pngs` | off | Also write each final frame to `frames/<name>.png`. |
@@ -438,7 +462,7 @@ Examples of error messages:
 
 ```text
 vfx-forge: error: Specify at least one effect to generate, or use --list to see every effect.
-vfx-forge: error: Unknown effect "nuke". Expected one of 300 built-in effects; use --list or listEffects() to list them.
+vfx-forge: error: Unknown effect "nuke". Expected one of 335 built-in effects; use --list or listEffects() to list them.
 vfx-forge: error: Invalid --size "4": expected an integer between 8 and 128.
 vfx-forge: error: columns (9) cannot exceed the number of frames (8).
 vfx-forge: error: Unknown palette "missing.hex". Use a built-in palette (pico8, gameboy, endesga32, sweetie16) or a path to an existing .hex or .gpl file.
@@ -453,7 +477,7 @@ vfx-forge: error: Output path "explosion-1" exists and is not a directory.
 
 ```json
 {
-  "generator": { "name": "vfx-forge", "version": "1.1.0" },
+  "generator": { "name": "vfx-forge", "version": "1.2.0" },
   "effect": "explosion",
   "settings": {
     "seed": 1,
@@ -564,7 +588,7 @@ All paths in a summary are absolute (`framesDir` is `null` without `--pngs`; eac
 }
 ```
 
-(abbreviated; all 300 effects are listed in catalog order — 12 classics, then 288 themed `<theme>-<form>` entries).
+(abbreviated; all 335 effects are listed in catalog order — 15 classics, then 320 themed `<theme>-<form>` entries).
 
 ## Library usage
 
@@ -716,15 +740,15 @@ import {
   type EffectName,
 } from 'vfx-forge';
 
-// 16 themes x 18 forms = 288 themed entries, plus 12 classics = 300 built-ins.
+// 16 themes x 20 forms = 320 themed entries, plus 15 classics = 335 built-ins.
 console.log(EFFECT_THEMES.map((theme) => theme.name)); // ['fire', 'ice', ..., 'wind']
-console.log(EFFECT_FORMS.map((form) => form.name));    // ['burst', 'nova', ..., 'shatter']
+console.log(EFFECT_FORMS.map((form) => form.name));    // ['burst', 'nova', ..., 'shield']
 console.log(THEME_RAMPS.ice === ICE_RAMP);              // true
 
 const result = generateEffect('ice-nova', { seed: 7, palette: 'pico8', scale: 2 });
 const name: EffectName = 'storm-chain';
 const fireEffects = listEffects().filter((effect) => effect.name.startsWith('fire-'));
-console.log(result.info.colors, name, fireEffects.length); // 16 fire-* entries
+console.log(result.info.colors, name, fireEffects.length); // 20 fire-* entries
 ```
 
 - `EFFECT_THEMES` — frozen `{ name, label }` descriptors in catalog order; `EFFECT_FORMS` — frozen `{ name, summary, defaultFrames, params }` descriptors.
@@ -739,6 +763,8 @@ import { generateEffect } from 'vfx-forge';
 generateEffect('slash', { direction: 'vertical' });
 generateEffect('beam', { direction: 'diagonal' });
 generateEffect('muzzle-flash', { facing: 'left' });
+generateEffect('fireball', { facing: 'left' });
+generateEffect('flame-breath', { facing: 'up' });
 generateEffect('shockwave', { shape: 'ground' });
 generateEffect('lightning', { strikes: 3, size: 48 });
 
@@ -756,7 +782,7 @@ generateEffect('storm-chain', { strikes: 3, size: 48 });
 | --- | --- | --- |
 | `seed` | `1` | Seed for the deterministic RNG, integer `0`–`4294967295`. Same seed + options always produce identical pixels. |
 | `size` | `32` | Square canvas edge in pixels, integer `8`–`128`. |
-| `frames` | per effect | Number of animation frames, integer `1`–`64`. Defaults: `explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7. Themed forms: `burst` 6, `nova` 6, `wave` 6, `beam` 5, `slash` 6, `shards` 6, `pillar` 7, `geyser` 7, `orb` 6, `cloud` 7, `vortex` 7, `rune` 7, `motes` 7, `flare` 4, `chain` 4, `trail` 5, `cyclone` 7, `shatter` 6. Custom effects use their definition's `defaultFrames`, or `8`. |
+| `frames` | per effect | Number of animation frames, integer `1`–`64`. Defaults: `explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7, `fireball` 6, `firewall` 7, `flame-breath` 7. Themed forms: `burst` 6, `nova` 6, `wave` 6, `beam` 5, `slash` 6, `shards` 6, `pillar` 7, `geyser` 7, `orb` 6, `cloud` 7, `vortex` 7, `rune` 7, `motes` 7, `flare` 4, `chain` 4, `trail` 5, `cyclone` 7, `shatter` 6, `rain` 7, `shield` 6. Custom effects use their definition's `defaultFrames`, or `8`. |
 | `fps` | `12` | Frame rate used for frame durations (`1000 / fps` ms, rounded, minimum `1`). Any finite number `> 0`; fractional values are allowed. |
 | `palette` | — | Built-in palette name, `.hex`/`.gpl` path, or inline `Palette`. Mutually exclusive with `colors`. |
 | `colors` | — | Build one shared Median-Cut palette of `1`–`65536` colors from all frames of the effect; its name is `median-cut`. Mutually exclusive with `palette`. |
@@ -766,7 +792,7 @@ generateEffect('storm-chain', { strikes: 3, size: 48 });
 | `padding` | `0` | Transparent padding gap between packed cells, integer `>= 0`. |
 | `format` | `phaser` | Metadata format: `phaser`, `godot`, `aseprite`, or `unity`. |
 | `direction` | `horizontal` | `slash`, `beam`, `trail`, and their themed variants only: `horizontal`, `vertical`, or `diagonal`. Also passed to custom renderers. |
-| `facing` | `right` | `muzzle-flash` only: `right`, `left`, `up`, or `down`. Also passed to custom renderers. |
+| `facing` | `right` | `muzzle-flash`, `fireball`, and `flame-breath` only: `right`, `left`, `up`, or `down`. Also passed to custom renderers. |
 | `shape` | `ring` | `shockwave` and themed `wave` only: `ring` or `ground`. Also passed to custom renderers. |
 | `strikes` | `1` | `lightning` and themed `chain` only: number of parallel bolts, integer `1`–`4`. Also passed to custom renderers. |
 
@@ -801,10 +827,10 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 
 | Export | Description |
 | --- | --- |
-| `EFFECT_NAMES` | All 300 built-in effect names in catalog order: the 12 classics, then the 288 themed entries in theme-major order (`fire-burst` … `wind-shatter`). Frozen. |
-| `BASE_EFFECT_NAMES` | The 12 classic effect names: `['explosion', 'hit-flash', 'shockwave', 'slash', 'lightning', 'debris', 'muzzle-flash', 'beam', 'flame', 'spark-burst', 'smoke-puff', 'heal']`. |
+| `EFFECT_NAMES` | All 335 built-in effect names in catalog order: the 15 classics, then the 320 themed entries in theme-major order (`fire-burst` … `wind-shield`). Frozen. |
+| `BASE_EFFECT_NAMES` | The 15 classic effect names: `['explosion', 'hit-flash', 'shockwave', 'slash', 'lightning', 'debris', 'muzzle-flash', 'beam', 'flame', 'spark-burst', 'smoke-puff', 'heal', 'fireball', 'firewall', 'flame-breath']`. |
 | `THEME_NAMES` | The 16 theme names: `['fire', 'ice', 'water', 'storm', 'nature', 'poison', 'holy', 'shadow', 'arcane', 'plasma', 'blood', 'gold', 'ghost', 'lava', 'earth', 'wind']`. |
-| `FORM_NAMES` | The 18 form names: `['burst', 'nova', 'wave', 'beam', 'slash', 'shards', 'pillar', 'geyser', 'orb', 'cloud', 'vortex', 'rune', 'motes', 'flare', 'chain', 'trail', 'cyclone', 'shatter']`. |
+| `FORM_NAMES` | The 20 form names: `['burst', 'nova', 'wave', 'beam', 'slash', 'shards', 'pillar', 'geyser', 'orb', 'cloud', 'vortex', 'rune', 'motes', 'flare', 'chain', 'trail', 'cyclone', 'shatter', 'rain', 'shield']`. |
 | `EFFECT_THEMES` | Frozen theme descriptors (`{ name, label }`) in catalog order. |
 | `EFFECT_FORMS` | Frozen form descriptors (`{ name, summary, defaultFrames, params }`) in catalog order. |
 | `SLASH_DIRECTIONS` | `['horizontal', 'vertical', 'diagonal']`. |
@@ -864,7 +890,7 @@ The CLI is also importable for programmatic use: `src/cli.ts` (bundled as `dist/
 ```bash
 npm install        # installs the git-pinned pixel-snap (its prepare script builds dist/)
 npm run typecheck  # tsc --noEmit (strict)
-npm test           # vitest run (201 tests across 6 suites)
+npm test           # vitest run (217 tests across 6 suites)
 npm run build      # tsup -> dist/ (ESM, CJS, .d.ts, CLI binary)
 npm run dev        # tsup --watch
 ```

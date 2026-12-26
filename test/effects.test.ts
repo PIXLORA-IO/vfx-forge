@@ -46,6 +46,9 @@ const EFFECT_CASES: ReadonlyArray<{ effect: EffectName; frames: number; params: 
   { effect: 'spark-burst', frames: 6, params: [] },
   { effect: 'smoke-puff', frames: 7, params: [] },
   { effect: 'heal', frames: 7, params: [] },
+  { effect: 'fireball', frames: 6, params: ['facing'] },
+  { effect: 'firewall', frames: 7, params: [] },
+  { effect: 'flame-breath', frames: 7, params: ['facing'] },
 ];
 
 function rgbaToHex(color: RGBA): string {
@@ -100,9 +103,9 @@ const THEMED_EFFECTS: readonly EffectName[] = EFFECT_THEMES.flatMap((theme) =>
 );
 
 describe('effect catalog', () => {
-  it('lists all 300 effects in catalog order', () => {
-    expect(EFFECT_NAMES).toHaveLength(300);
-    expect(EFFECT_NAMES.slice(0, 12)).toEqual([
+  it('lists all 335 effects in catalog order', () => {
+    expect(EFFECT_NAMES).toHaveLength(335);
+    expect(EFFECT_NAMES.slice(0, 15)).toEqual([
       'explosion',
       'hit-flash',
       'shockwave',
@@ -115,6 +118,9 @@ describe('effect catalog', () => {
       'spark-burst',
       'smoke-puff',
       'heal',
+      'fireball',
+      'firewall',
+      'flame-breath',
     ]);
     expect(EFFECT_NAMES.slice(0, BASE_EFFECT_NAMES.length)).toEqual([...BASE_EFFECT_NAMES]);
     expect(EFFECT_THEMES.map((theme) => theme.name)).toEqual([...THEME_NAMES]);
@@ -137,7 +143,7 @@ describe('effect catalog', () => {
     }
 
     const effects = listEffects();
-    expect(effects).toHaveLength(300);
+    expect(effects).toHaveLength(335);
     expect(effects.map((entry) => entry.name)).toEqual([...EFFECT_NAMES]);
     for (const entry of effects) {
       expect(entry.summary.length).toBeGreaterThan(0);
@@ -274,6 +280,9 @@ const BASE_RAMPS: Record<BaseEffectName, Set<string>> = {
   'spark-burst': rampHexes(FIRE_RAMP),
   'smoke-puff': rampHexes(SMOKE_RAMP),
   heal: rampHexes(HEAL_RAMP),
+  fireball: rampHexes(FIRE_RAMP),
+  firewall: rampHexes(FIRE_RAMP),
+  'flame-breath': rampHexes(FIRE_RAMP),
 };
 
 const allowedRamps: Record<EffectName, Set<string>> = (() => {
@@ -399,6 +408,48 @@ describe('per-effect variants', () => {
     expect(centroid(down).y).toBeGreaterThan(centroid(up).y);
   });
 
+  it('fireball and flame-breath aim toward all four facings', () => {
+    const facings: FacingDirection[] = ['right', 'left', 'up', 'down'];
+    const centroid = (frames: ReturnType<typeof renderEffect>): { x: number; y: number } => {
+      let sx = 0;
+      let sy = 0;
+      let count = 0;
+      for (const frame of frames) {
+        for (let y = 0; y < frame.height; y += 1) {
+          for (let x = 0; x < frame.width; x += 1) {
+            if ((frame.data[(y * frame.width + x) * 4 + 3] ?? 0) === 0) continue;
+            sx += x;
+            sy += y;
+            count += 1;
+          }
+        }
+      }
+      return { x: sx / count, y: sy / count };
+    };
+    for (const effect of ['fireball', 'flame-breath'] as const) {
+      const variants = facings.map((facing) => renderEffect(effect, { seed: 4, facing }));
+      for (const frames of variants) {
+        expect(frames.length).toBe(defaultFramesFor(effect));
+        expect(allFrameOpaque(frames)).toBeGreaterThan(0);
+      }
+      for (let i = 0; i < variants.length; i += 1) {
+        for (let j = i + 1; j < variants.length; j += 1) {
+          expect(frameListsEqual(variants[i]!, variants[j]!)).toBe(false);
+        }
+      }
+      // The default facing is "right".
+      expect(frameListsEqual(variants[0]!, renderEffect(effect, { seed: 4 }))).toBe(true);
+      const [right, left, up, down] = variants as [
+        ReturnType<typeof renderEffect>,
+        ReturnType<typeof renderEffect>,
+        ReturnType<typeof renderEffect>,
+        ReturnType<typeof renderEffect>,
+      ];
+      expect(centroid(right).x).toBeGreaterThan(centroid(left).x);
+      expect(centroid(down).y).toBeGreaterThan(centroid(up).y);
+    }
+  });
+
   it('spark-burst streaks spread outward from the central pop', () => {
     const frames = renderEffect('spark-burst', { seed: 6 });
     const bounds = (frame: (typeof frames)[number]): { width: number; height: number } => {
@@ -443,9 +494,9 @@ describe('per-effect variants', () => {
 });
 
 describe('themed effects', () => {
-  it('renders all 288 combinations with the shared invariants', () => {
+  it('renders all 320 combinations with the shared invariants', () => {
     const failures: string[] = [];
-    expect(THEMED_EFFECTS).toHaveLength(288);
+    expect(THEMED_EFFECTS).toHaveLength(320);
     for (const effect of THEMED_EFFECTS) {
       const defaultFrames = defaultFramesFor(effect);
       const frames = renderEffect(effect, { seed: 11 });
@@ -680,7 +731,7 @@ describe('resolveEffectOptions', () => {
     expectThrow(
       () => renderEffect('nuke' as EffectName),
       RangeError,
-      /Unknown effect "nuke"\. Expected one of 300 built-in effects; use --list or listEffects\(\) to list them\./,
+      /Unknown effect "nuke"\. Expected one of 335 built-in effects; use --list or listEffects\(\) to list them\./,
     );
     expectThrow(
       () => renderEffect('explosion', null as unknown as EffectOptions),

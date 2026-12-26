@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
+### Added
+
+- **Fire classics** — 3 new classic effects on top of the 12 originals: `fireball` (aimed projectile with a white-hot head, swaying flame tail, and trailing sparks), `firewall` (row of flame tongues flaring up across the ground with drifting embers), and `flame-breath` (directional cone of fire blasted from a white-hot mouth that recedes into embers). `fireball` and `flame-breath` accept `--facing` (`right`, `left`, `up`, `down`).
+- **Two new themed forms** — `rain` (slanted streaks of energy falling from above and bursting on the ground, 7 frames) and `shield` (protective dome barrier that shimmers, pulses, and dithers away, 6 frames) across all 16 themes: 32 new `<theme>-<form>` effects such as `fire-rain`, `fire-shield`, and `ice-shield` → **335 built-in effects** (15 classics + 320 themed).
+- `assets/demo-fireball.png`, `assets/demo-firewall.png`, and `assets/demo-flame-breath.png` strips, plus a regenerated `assets/demo-sheet.png` (15 classics, 564×1040).
+
+### Changed
+
+- `--facing` now applies to `fireball` and `flame-breath` in addition to `muzzle-flash`; CLI help, per-effect options, and `README.md` list all three.
+- The themed catalog is now 16 themes × 20 forms = 320 themed effects; `--list` still pads names to 14 characters (`shadow-cyclone` / `shadow-shatter`).
+- The unknown-effect error is count-based: `Expected one of 335 built-in effects; use --list or listEffects() to list them.`
+- Test suite grew from 201 to 217 tests across 6 suites (3 new classic effects, facing variants, and an invariant loop over all 320 themed combinations).
+
 ## [1.1.0] - 2026-12-26
 
 ### Added
@@ -36,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "New effect request" GitHub issue template and the CONTRIBUTING guide.
 - 195 tests across 6 suites.
 
-[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.2.0
 [1.1.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.1.0
 [1.0.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.0.0

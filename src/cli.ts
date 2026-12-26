@@ -390,7 +390,7 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
   program
     .name('vfx-forge')
     .description(
-      'Bake seeded, palette-locked pixel-art VFX sprite sheets for games — 300 built-in effects: 12 classics plus 16 themes x 18 forms (fire, ice, storm, shadow, and more) — in one offline pass.',
+      'Bake seeded, palette-locked pixel-art VFX sprite sheets for games — 335 built-in effects: 15 classics plus 16 themes x 20 forms (fire, ice, storm, shadow, and more) — in one offline pass.',
     )
     .version(VERSION, '-V, --version', 'output the version number')
     .argument('[effects...]', 'effect name(s) to generate, e.g. explosion ice-nova fire-beam')
@@ -408,7 +408,7 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
     .option('--padding <n>', 'transparent padding between packed cells', '0')
     .option('--format <format>', 'metadata format: phaser, godot, aseprite, or unity', 'phaser')
     .option('--direction <direction>', 'slash, beam, and trail (plus themed variants): horizontal, vertical, or diagonal')
-    .option('--facing <facing>', 'muzzle-flash only: right, left, up, or down')
+    .option('--facing <facing>', 'muzzle-flash, fireball, and flame-breath only: right, left, up, or down')
     .option('--shape <shape>', 'shockwave and themed wave: ring or ground')
     .option('--strikes <n>', `lightning and themed chain: parallel bolts per frame, 1-${MAX_STRIKES}`)
     .option('--pngs', 'also write each final frame to frames/<name>.png', false)
@@ -431,6 +431,11 @@ Examples:
   $ vfx-forge muzzle-flash --facing left --palette pico8
   $ vfx-forge beam --direction vertical --scale 2
 
+  # Fire effects: aimed fireball, ground firewall, and directional flame breath
+  $ vfx-forge fireball --facing left --palette pico8 --pngs
+  $ vfx-forge firewall --size 48 --colors 8
+  $ vfx-forge flame-breath --facing down --scale 2
+
   # Several effects at once -> ./vfx-out/<effect>-<seed>/
   $ vfx-forge explosion hit-flash debris -o ./vfx-out --palette pico8
   $ vfx-forge flame smoke-puff spark-burst heal -o ./vfx-out --palette pico8
@@ -440,13 +445,15 @@ Examples:
   $ vfx-forge fire-beam --direction diagonal --scale 2
   $ vfx-forge storm-chain --strikes 3 -o ./out
   $ vfx-forge gold-trail --direction vertical --palette sweetie16
+  $ vfx-forge fire-rain --palette pico8
+  $ vfx-forge fire-shield --size 48 --pngs
 
   # List the built-in effects
   $ vfx-forge --list
 
 Per-effect options:
   --direction <horizontal|vertical|diagonal>   slash, beam, trail, and themed variants (default horizontal)
-  --facing <right|left|up|down>                muzzle-flash firing direction (default right)
+  --facing <right|left|up|down>                muzzle-flash, fireball, and flame-breath aim direction (default right)
   --shape <ring|ground>                        shockwave and themed wave ring or ground ellipse (default ring)
   --strikes <1-4>                              lightning and themed chain bolts drawn per frame (default 1)
 

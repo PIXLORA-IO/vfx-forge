@@ -1,7 +1,7 @@
 {
   "name": "vfx-forge",
-  "version": "1.1.0",
-  "description": "Bake seeded, palette-locked pixel-art VFX sprite sheets for games — 300 built-in effects: 12 classics plus 16 themes x 18 forms (fire, ice, storm, arcane, shadow, and more) — in one offline pass.",
+  "version": "1.2.0",
+  "description": "Bake seeded, palette-locked pixel-art VFX sprite sheets for games — 335 built-in effects: 15 classics plus 16 themes x 20 forms (fire, ice, storm, arcane, shadow, and more) — in one offline pass.",
   "license": "MIT",
   "author": "PIXLORA (https://pixlora.io.vn)",
   "homepage": "https://github.com/PIXLORA-IO/vfx-forge#readme",
@@ -69,6 +69,11 @@
     "muzzle-flash",
     "beam",
     "flame",
+    "fireball",
+    "firewall",
+    "flame-breath",
+    "rain",
+    "shield",
     "heal",
     "fire",
     "ice",
@@ -86,7 +91,7 @@
   ],
   "dependencies": {
     "commander": "^12.1.0",
-    "pixel-snap": "git+https://github.com/PIXLORA-IO/pixel-snap.git#a80e91599629ff1b3b2f01e601d8dc5b8ba5782b"
+    "pixel-snap": "^1.1.0"
   },
   "devDependencies": {
     "@types/node": "^18.19.130",
