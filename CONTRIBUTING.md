@@ -36,6 +36,7 @@ src/
 └── core/
     ├── options.ts        Effect catalog, defaults, validation, and normalization
     ├── pipeline.ts       Full pipeline (render, palette lock, upscale, pack, metadata, manifest)
+    ├── custom.ts         defineEffect, renderCustomEffect, generateCustomEffect for user-defined effects
     ├── render.ts         Maps effect names to renderers
     ├── rng.ts            Seeded mulberry32 RNG, stateless hash, seed mixing
     ├── draw.ts           Canvas, pixel, line, circle, and polygon primitives
@@ -55,7 +56,7 @@ src/
         ├── spark-burst.ts  Radial streaks bursting from a central pop
         ├── smoke-puff.ts   Billowing smoke cluster that drifts upward
         └── heal.ts       Rising plus-shaped sparkles over a ground ring
-test/                     Vitest suites (helpers, rng, draw, effects, pipeline, CLI)
+test/                     Vitest suites (helpers, rng, draw, effects, pipeline, custom, CLI)
 assets/                   README logo and demo images
 ```
 
@@ -70,6 +71,21 @@ assets/                   README logo and demo images
 - **Keep the effect contract explicit.** Each renderer receives a `RenderContext` and returns exactly `frames` square `size × size` canvases; frame time comes from `frameTime(index, frames)`. New per-effect parameters must be validated in `src/core/options.ts` for every effect (including effects that ignore them), surfaced in `EFFECT_DESCRIPTORS`, wired through the CLI, and documented.
 - **Keep interfaces consistent.** When adding or changing options, update `src/types.ts`, `src/core/options.ts`, `src/core/pipeline.ts`, each affected renderer, the CLI, tests, and `README.md` together.
 - **Match the existing style.** Keep code and comments concise and focused on intent.
+
+## Adding a new effect
+
+You don't need to modify this repository to ship your own effect: `defineEffect` with `renderCustomEffect` or `generateCustomEffect` runs any deterministic `render(ctx)` through the same palette lock, upscale, packing, metadata, and manifest pipeline as the built-in effects (see [Custom effects](README.md#custom-effects)). Built-in effects are for effects that belong in the shared catalog, CLI, and canonical ramps.
+
+To propose a new built-in effect, open a **New effect request** issue first — the issue template asks for the name, how it should look and move, suggested frames, per-effect parameters, and references. Once the design is agreed on, a pull request adds the effect in these places:
+
+1. **Renderer** — create `src/core/effects/<name>.ts` exporting a pure `(ctx: RenderContext) => PixelGrid[]` function. Draw from the canonical ramps in `src/core/ramps.ts`, derive time with `frameTime(index, ctx.frames)`, seed with `createRng(mixSeed(ctx.seed, salt))` and `hash2`, keep the last frame empty so playback returns cleanly to nothing (sparse ghost frames such as `lightning`'s are the exception), and make sure it renders at every `size` from `8` to `128` and every frame count from `1` to `64`.
+2. **Catalog** — add the slug to `EFFECT_NAMES` in `src/types.ts` and an entry to `EFFECT_META` in `src/core/options.ts` (`summary`, `defaultFrames`, `params`). The CLI `--list`, default frames, option validation, and `listEffects()` all derive from these.
+3. **Renderer map** — register the renderer in `RENDERERS` in `src/core/render.ts`; the `Record<EffectName, Renderer>` type makes TypeScript flag a missing entry.
+4. **Tests** — add the effect to `EFFECT_CASES` and `allowedRamps` in `test/effects.test.ts` and to its catalog-order `EFFECT_NAMES` assertion, update the `--list` expectations in `test/cli.test.ts` (human-readable and `--json`), and add a per-effect variant test for any new parameter. `test/pipeline.test.ts` runs its determinism and raw-frame checks over `EFFECT_NAMES` automatically.
+5. **Docs and demo assets** — add the effect to the catalog table and bullets, the Demo section, the CLI `--list` block, and the default-frame lists in `README.md`; regenerate its `assets/demo-<name>.png` strip and the `assets/demo-sheet.png` contact sheet with `generateEffect(effect, { seed: 7, size: 32, palette: 'pico8', scale: 2 })` at the effect's default frame count, matching the existing layout.
+6. **New per-effect parameters** (only if needed) — extend `EffectOptions` and `ResolvedEffectOptions` in `src/types.ts`, add validation and defaults in `src/core/options.ts`, list the parameter name in `EFFECT_META.params`, pass it through the CLI in `src/cli.ts`, and document it in the `README.md` option tables. Validation applies to every effect, even those that ignore the parameter.
+
+Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull request.
 
 ## Tests
 

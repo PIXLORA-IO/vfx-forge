@@ -54,7 +54,7 @@ interface LockedFrames {
   palette: Palette | null;
 }
 
-function lockPalette(frames: PixelGrid[], resolved: ResolvedEffectOptions): LockedFrames {
+function lockPalette(frames: PixelGrid[], resolved: ResolvedEffectOptions<string>): LockedFrames {
   if (resolved.palette !== null) {
     const palette = loadPalette(resolved.palette);
     const mapped = frames.map((frame) => quantizeImage(frame, { palette, metric: resolved.metric }));
@@ -78,19 +78,14 @@ export function renderEffect(effect: EffectName, options: EffectOptions = {}): P
 }
 
 /**
- * Full vfx-forge pipeline for one effect.
- *
- * Order of operations:
- *   1. Resolve and validate every option (including unused per-effect ones).
- *   2. Render seeded frames with the effect's canonical ramps.
- *   3. Lock colors to a palette (built-in/file/inline, or one shared Median-Cut palette).
- *   4. Apply the optional integer nearest-neighbor upscale.
- *   5. Pack a uniform sprite sheet with per-frame durations from fps.
- *   6. Build engine metadata (branded with vfx-forge) and the manifest.
+ * Shared pipeline tail for already-rendered raw frames: palette lock, optional
+ * upscale, sheet packing, metadata, diagnostics, and the manifest. Internal —
+ * shared by generateEffect and generateCustomEffect.
  */
-export function generateEffect(effect: EffectName, options: EffectOptions = {}): GeneratedEffect {
-  const resolved = resolveEffectOptions(effect, options);
-  const rawFrames = renderEffectFrames(resolved);
+export function assembleGenerated<E extends string>(
+  resolved: ResolvedEffectOptions<E>,
+  rawFrames: PixelGrid[],
+): GeneratedEffect<E> {
   const locked = lockPalette(rawFrames, resolved);
   const frames =
     resolved.scale > 1 ? locked.frames.map((frame) => upscaleNearest(frame, resolved.scale)) : locked.frames;
@@ -129,7 +124,7 @@ export function generateEffect(effect: EffectName, options: EffectOptions = {}):
   const sheetColors = countColors(packed.image);
   const durationMs = frameDurationMs * frames.length;
 
-  const info: EffectInfo = {
+  const info: EffectInfo<E> = {
     effect: resolved.effect,
     width: packed.cellWidth,
     height: packed.cellHeight,
@@ -153,7 +148,7 @@ export function generateEffect(effect: EffectName, options: EffectOptions = {}):
           colors: locked.palette.colors.map((color) => formatHexColor(color)),
         };
 
-  const manifest: EffectManifest = {
+  const manifest: EffectManifest<E> = {
     generator: { name: 'vfx-forge', version: VERSION },
     effect: resolved.effect,
     settings: settingsFromResolved(resolved),
@@ -182,4 +177,20 @@ export function generateEffect(effect: EffectName, options: EffectOptions = {}):
     manifest,
     info,
   };
+}
+
+/**
+ * Full vfx-forge pipeline for one built-in effect.
+ *
+ * Order of operations:
+ *   1. Resolve and validate every option (including unused per-effect ones).
+ *   2. Render seeded frames with the effect's canonical ramps.
+ *   3. Lock colors to a palette (built-in/file/inline, or one shared Median-Cut palette).
+ *   4. Apply the optional integer nearest-neighbor upscale.
+ *   5. Pack a uniform sprite sheet with per-frame durations from fps.
+ *   6. Build engine metadata (branded with vfx-forge) and the manifest.
+ */
+export function generateEffect(effect: EffectName, options: EffectOptions = {}): GeneratedEffect {
+  const resolved = resolveEffectOptions(effect, options);
+  return assembleGenerated(resolved, renderEffectFrames(resolved));
 }

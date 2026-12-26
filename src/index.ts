@@ -22,6 +22,8 @@ export {
 export { createRng, hash2, mixSeed } from './core/rng';
 export type { Rng } from './core/rng';
 
+export { clamp, easeOutCubic, lerp, smoothstep } from './core/math';
+
 export {
   countOpaque,
   createCanvas,
@@ -35,6 +37,9 @@ export {
 } from './core/draw';
 export type { Point } from './core/draw';
 
+export { dither, frameTime } from './core/effects/util';
+export type { RenderContext } from './core/effects/util';
+
 export {
   ENERGY_RAMP,
   FIRE_RAMP,
@@ -45,6 +50,13 @@ export {
 } from './core/ramps';
 
 export { generateEffect, renderEffect } from './core/pipeline';
+export {
+  DEFAULT_CUSTOM_FRAMES,
+  defineEffect,
+  generateCustomEffect,
+  renderCustomEffect,
+} from './core/custom';
+export type { CustomEffectDefinition } from './core/custom';
 export { writeEffectOutput } from './io/output';
 export type { WriteEffectOptions, WrittenEffect } from './io/output';
 

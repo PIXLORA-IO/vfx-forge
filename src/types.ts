@@ -74,18 +74,19 @@ export interface EffectOptions {
   padding?: number;
   /** Engine metadata format. Defaults to "phaser". */
   format?: MetadataFormat;
-  /** Slash and beam only: sweep or beam orientation. Defaults to "horizontal". */
+  /** Slash and beam only: sweep or beam orientation (also passed to custom renderers). Defaults to "horizontal". */
   direction?: SlashDirection;
-  /** Muzzle-flash only: firing direction. Defaults to "right". */
+  /** Muzzle-flash only: firing direction (also passed to custom renderers). Defaults to "right". */
   facing?: FacingDirection;
-  /** Shockwave only: circle ring or squashed ground ellipse. Defaults to "ring". */
+  /** Shockwave only: circle ring or squashed ground ellipse (also passed to custom renderers). Defaults to "ring". */
   shape?: ShockwaveShape;
-  /** Lightning only: number of parallel bolts (1-4). Defaults to 1. */
+  /** Lightning only: number of parallel bolts, 1-4 (also passed to custom renderers). Defaults to 1. */
   strikes?: number;
 }
 
-export interface ResolvedEffectOptions {
-  effect: EffectName;
+/** @typeParam E - Effect name: built-in `EffectName`, or a custom effect slug. */
+export interface ResolvedEffectOptions<E extends string = EffectName> {
+  effect: E;
   seed: number;
   size: number;
   frames: number;
@@ -136,8 +137,8 @@ export interface EffectFrameInfo {
   opaquePixels: number;
 }
 
-export interface EffectInfo {
-  effect: EffectName;
+export interface EffectInfo<E extends string = EffectName> {
+  effect: E;
   width: number;
   height: number;
   sheetWidth: number;
@@ -157,9 +158,9 @@ export interface ManifestPalette {
   colors: string[];
 }
 
-export interface EffectManifest {
+export interface EffectManifest<E extends string = EffectName> {
   generator: { name: 'vfx-forge'; version: string };
-  effect: EffectName;
+  effect: E;
   settings: ManifestSettings;
   palette: ManifestPalette | null;
   sheet: {
@@ -178,8 +179,8 @@ export interface EffectManifest {
   frames: EffectFrameInfo[];
 }
 
-export interface GeneratedEffect {
-  effect: EffectName;
+export interface GeneratedEffect<E extends string = EffectName> {
+  effect: E;
   /** Final frames: rendered, palette-locked, and scaled. */
   frames: PixelGrid[];
   /** Packed sprite sheet. */
@@ -187,6 +188,6 @@ export interface GeneratedEffect {
   /** Engine metadata (Phaser, Godot, Aseprite, or Unity) branded with vfx-forge. */
   metadata: SpriteMetadata;
   /** Diagnostics and resolved settings. */
-  manifest: EffectManifest;
-  info: EffectInfo;
+  manifest: EffectManifest<E>;
+  info: EffectInfo<E>;
 }

@@ -18,7 +18,7 @@ export interface WrittenEffect {
 
 /** Writes sheet.png, sheet.json, manifest.json and optional frames/ for one effect. */
 export function writeEffectOutput(
-  effect: GeneratedEffect,
+  effect: GeneratedEffect<string>,
   outputDir: string,
   options: WriteEffectOptions = {},
 ): WrittenEffect {

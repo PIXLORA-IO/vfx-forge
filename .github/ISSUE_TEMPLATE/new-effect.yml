@@ -1,0 +1,63 @@
+name: New effect request
+description: Propose a new built-in pixel-art VFX effect for vfx-forge.
+title: "effect: <name>"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping vfx-forge grow! Built-in effects are pure, deterministic pixel-art renderers drawn from the canonical ramps, so they work with every palette lock and engine format.
+
+        Need something specific right now? You can ship your own effect without waiting for a release: `defineEffect` + `generateCustomEffect` run your renderer through the full pipeline. See [Custom effects](https://github.com/PIXLORA-IO/vfx-forge#custom-effects).
+  - type: input
+    id: name
+    attributes:
+      label: Effect name
+      description: A short lowercase slug (a-z, 0-9, single hyphens), for example portal-swirl.
+      placeholder: portal-swirl
+    validations:
+      required: true
+  - type: textarea
+    id: look
+    attributes:
+      label: How should it look and move?
+      description: Describe the animation from first frame to last — shape, motion, colors, and how it fades out.
+      placeholder: A ring of energy swirls inward, collapses into a bright core, then pops into sparse sparks...
+    validations:
+      required: true
+  - type: input
+    id: frames
+    attributes:
+      label: Suggested frame count
+      description: Default frames per animation (1-64). Most effects use 4-8.
+      placeholder: "6"
+    validations:
+      required: false
+  - type: textarea
+    id: parameters
+    attributes:
+      label: Per-effect parameters
+      description: Optional. Should it respond to direction, facing, shape, or strikes, or does it need a new parameter?
+      placeholder: "facing: up | down (default down), like a fountain of sparks"
+    validations:
+      required: false
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Links, screenshots, or game examples that show the feel you want.
+      placeholder: Screenshots can be pasted directly into this field.
+    validations:
+      required: false
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Where will you use it?
+      description: The game, engine, or scenario this effect is for, and the palettes you target.
+      placeholder: Top-down roguelike, shrine teleport, PICO-8 palette, Godot
+    validations:
+      required: false
+  - type: markdown
+    attributes:
+      value: |
+        Once the design is agreed on, implementation follows the "Adding a new effect" guide in [CONTRIBUTING.md](https://github.com/PIXLORA-IO/vfx-forge/blob/main/CONTRIBUTING.md#adding-a-new-effect). Pull requests are welcome!

@@ -144,14 +144,33 @@ export function resolveEffectOptions(
       `Unknown effect "${String(effect)}". Expected one of: ${EFFECT_NAMES.join(', ')}.`,
     );
   }
+  return resolveOptionsFor(effect, EFFECT_META[effect].defaultFrames, options);
+}
+
+/**
+ * Option resolution for custom effects: identical validation and defaults to
+ * built-in effects, with the definition supplying the name and default frames.
+ */
+export function resolveCustomEffectOptions<E extends string>(
+  name: E,
+  defaultFrames: number,
+  options: EffectOptions = {},
+): ResolvedEffectOptions<E> {
+  return resolveOptionsFor(name, defaultFrames, options);
+}
+
+function resolveOptionsFor<E extends string>(
+  effect: E,
+  defaultFrames: number,
+  options: EffectOptions,
+): ResolvedEffectOptions<E> {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('options must be an object.');
   }
-  const meta = EFFECT_META[effect];
 
   const seed = assertInteger(options.seed ?? DEFAULT_SEED, 'seed', 0, 0xffffffff);
   const size = assertInteger(options.size ?? DEFAULT_SIZE, 'size', MIN_SIZE, MAX_SIZE);
-  const frames = assertInteger(options.frames ?? meta.defaultFrames, 'frames', MIN_FRAMES, MAX_FRAMES);
+  const frames = assertInteger(options.frames ?? defaultFrames, 'frames', MIN_FRAMES, MAX_FRAMES);
 
   const fps = options.fps ?? DEFAULT_FPS;
   if (typeof fps !== 'number' || !Number.isFinite(fps) || fps <= 0) {
@@ -252,7 +271,7 @@ export function resolveEffectOptions(
 }
 
 /** Converts resolved options into the JSON-friendly settings block for manifests. */
-export function settingsFromResolved(resolved: ResolvedEffectOptions): ManifestSettings {
+export function settingsFromResolved(resolved: ResolvedEffectOptions<string>): ManifestSettings {
   return {
     seed: resolved.seed,
     size: resolved.size,

@@ -151,6 +151,7 @@ Every renderer draws each frame from normalized time `t = index / (frames - 1)` 
 - **Palette lock** — built-in palettes (`pico8`, `gameboy`, `endesga32`, `sweetie16`), custom `.hex`/`.gpl` files, inline palettes, or one shared Median-Cut palette for the whole animation (`--colors <n>`), with Euclidean or perceptual distance.
 - **Canonical ramps** — every effect draws with fixed hot-to-cool color ramps; with no palette lock the output keeps those canonical colors.
 - **Per-effect parameters** — `slash`/`beam --direction`, `muzzle-flash --facing`, `shockwave --shape`, and `lightning --strikes`. Every option is validated up front, including per-effect options that the selected effect does not use.
+- **Custom effects** — `defineEffect` + `generateCustomEffect` run your own deterministic `render(ctx)` through the same palette lock, upscale, packing, metadata, and manifest pipeline as the built-in effects; authoring helpers (`frameTime`, `dither`, RNG, math, drawing, ramps) are exported.
 - **Engine-ready packing** — uniform grid packing with `--columns`, `--padding`, per-frame durations from `--fps`, frame names `<effect>_<index>`, and Phaser, Godot, Aseprite, or Unity metadata branded with `vfx-forge`.
 - **Per-frame PNGs** — `--pngs` writes every final frame to `frames/<name>.png`.
 - **Manifest and JSON summary** — `manifest.json` records the generator, effect, resolved settings, palette, sheet layout, timing, and per-frame opaque pixel counts; `--json` prints a pure JSON summary with absolute paths.
@@ -175,11 +176,11 @@ options ─▶ validate ─▶ seeded render (canonical ramps) ─▶ palette lo
 5. **Pack and metadata** — each frame's duration is `frameDurationMs = max(1, round(1000 / fps))`. `packSheet` folds frames into uniform cells (top-left inside each cell, frames in order, `padding` as a transparent gap between cells, `columns` defaulting to `ceil(sqrt(frames))`, names `<effect>_<index>` zero-padded to the width of the last index). `buildMetadata` renders the chosen format, and its `meta` block is stamped with `app: "vfx-forge"` and `version`.
 6. **Manifest and info** — per-frame opaque pixel counts (`countOpaque`), `peakFrame` (the first frame with the most opaque pixels), unique visible sheet colors (`countColors`), total `durationMs = frameDurationMs × count`, the resolved settings, and the full palette color list.
 
-`generateEffect` returns the final `frames`, the packed `sheet`, `metadata`, `manifest`, and `info` diagnostics without touching the filesystem. `renderEffect` stops after step 2 and returns the raw canonical-color frames.
+`generateEffect` returns the final `frames`, the packed `sheet`, `metadata`, `manifest`, and `info` diagnostics without touching the filesystem. `renderEffect` stops after step 2 and returns the raw canonical-color frames. `generateCustomEffect` runs the same stages for a custom `defineEffect` renderer: your `render(ctx)` supplies step 2 and the rest is shared with built-in effects (see [Custom effects](#custom-effects)).
 
 ### Canonical ramps
 
-Effects render with these fixed ramps before any palette lock. All are exported so custom tooling can match the generator's colors.
+Effects render with these fixed ramps before any palette lock. All are exported so custom tooling and `defineEffect` renderers can match the generator's colors.
 
 | Ramp | Colors (hot/bright → cool/dark) | Used by |
 | --- | --- | --- |
@@ -520,6 +521,59 @@ const { frames: finalFrames } = generateEffect('debris', { seed: 4, size: 16, fr
 console.log(finalFrames.length === frames.length);
 ```
 
+### Custom effects
+
+When the built-in catalog is not enough, define your own effect with `defineEffect` and run it through the same pipeline. A definition is a lowercase slug `name`, an optional `defaultFrames` (`1`–`64`, default `8`), and a pure `render(ctx)` that returns exactly `ctx.frames` canvases of `ctx.size` × `ctx.size` pixels.
+
+```ts
+import {
+  FIRE_RAMP,
+  createCanvas,
+  createRng,
+  defineEffect,
+  frameTime,
+  generateCustomEffect,
+  mixSeed,
+  setPixel,
+  writeEffectOutput,
+  type PixelGrid,
+} from 'vfx-forge';
+
+// A two-pixel ember that rises, drifts, and fades out on the last frame.
+const emberRise = defineEffect({
+  name: 'ember-rise',
+  defaultFrames: 6,
+  render: (ctx) => {
+    const frames: PixelGrid[] = [];
+    const startX = createRng(mixSeed(ctx.seed, 11)).int(2, ctx.size - 3);
+    for (let index = 0; index < ctx.frames; index += 1) {
+      const canvas = createCanvas(ctx.size, ctx.size);
+      const t = frameTime(index, ctx.frames);
+      if (t < 1) {
+        const x = startX + Math.round(Math.sin(t * 6));
+        const y = Math.round((ctx.size - 4) * (1 - t)) + 1;
+        setPixel(canvas, x, y + 1, FIRE_RAMP[2]);
+        setPixel(canvas, x, y, FIRE_RAMP[0]);
+      }
+      frames.push(canvas);
+    }
+    return frames;
+  },
+});
+
+// Same options and stages as built-in effects: palette lock, upscale, packing, metadata, manifest.
+const result = generateCustomEffect(emberRise, { seed: 7, palette: 'pico8', scale: 2 });
+writeEffectOutput(result, 'ember-rise-out', { pngs: true }); // frames/ember-rise_0.png …
+```
+
+- `ctx` carries the resolved `size`, `frames`, and `seed`, plus the shared per-effect parameters (`direction`, `facing`, `shape`, `strikes`) so one definition can react to them.
+- Renderer output is validated: the renderer must return an array of exactly `ctx.frames` frames, each a `ctx.size` × `ctx.size` `PixelGrid` (`createCanvas`) with a `Uint8ClampedArray` of `size × size × 4` bytes. Invalid output throws a `TypeError` or `RangeError` naming the offending frame.
+- The name must be a lowercase slug (`a-z`, `0-9`, single hyphens, at most 48 characters). It prefixes frame names (`<name>_<index>`) and is recorded in the manifest, metadata, and diagnostics.
+- `defineEffect` validates and freezes the definition. Plain objects are accepted too; they are validated on every `renderCustomEffect` / `generateCustomEffect` call.
+- `renderCustomEffect(definition, options?)` is the custom counterpart of `renderEffect`: it returns raw canonical-color frames before palette locking or scaling.
+- Authoring helpers are exported: `createRng`, `hash2`, `mixSeed`, `frameTime`, `dither`, `clamp`, `lerp`, `smoothstep`, `easeOutCubic`, the drawing helpers, and the canonical ramps — build from the ramps so palette locks behave like the built-in effects.
+- Custom effects are library-only for now: the CLI generates the built-in catalog. To propose a new built-in effect, open a "New effect request" issue.
+
 ### Palette lock options
 
 ```ts
@@ -567,7 +621,7 @@ generateEffect('lightning', { strikes: 3, size: 48 });
 | --- | --- | --- |
 | `seed` | `1` | Seed for the deterministic RNG, integer `0`–`4294967295`. Same seed + options always produce identical pixels. |
 | `size` | `32` | Square canvas edge in pixels, integer `8`–`128`. |
-| `frames` | per effect | Number of animation frames, integer `1`–`64`. Defaults: `explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7. |
+| `frames` | per effect | Number of animation frames, integer `1`–`64`. Defaults: `explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7; custom effects use their definition's `defaultFrames`, or `8`. |
 | `fps` | `12` | Frame rate used for frame durations (`1000 / fps` ms, rounded, minimum `1`). Any finite number `> 0`; fractional values are allowed. |
 | `palette` | — | Built-in palette name, `.hex`/`.gpl` path, or inline `Palette`. Mutually exclusive with `colors`. |
 | `colors` | — | Build one shared Median-Cut palette of `1`–`65536` colors from all frames of the effect; its name is `median-cut`. Mutually exclusive with `palette`. |
@@ -576,12 +630,12 @@ generateEffect('lightning', { strikes: 3, size: 48 });
 | `columns` | `ceil(sqrt(frames))` | Columns on the packed sheet, integer `1`–`frames`. |
 | `padding` | `0` | Transparent padding gap between packed cells, integer `>= 0`. |
 | `format` | `phaser` | Metadata format: `phaser`, `godot`, `aseprite`, or `unity`. |
-| `direction` | `horizontal` | Slash and beam only: `horizontal`, `vertical`, or `diagonal`. |
-| `facing` | `right` | Muzzle-flash only: `right`, `left`, `up`, or `down`. |
-| `shape` | `ring` | Shockwave only: `ring` or `ground`. |
-| `strikes` | `1` | Lightning only: number of parallel bolts, integer `1`–`4`. |
+| `direction` | `horizontal` | Slash and beam only: `horizontal`, `vertical`, or `diagonal`. Also passed to custom renderers. |
+| `facing` | `right` | Muzzle-flash only: `right`, `left`, `up`, or `down`. Also passed to custom renderers. |
+| `shape` | `ring` | Shockwave only: `ring` or `ground`. Also passed to custom renderers. |
+| `strikes` | `1` | Lightning only: number of parallel bolts, integer `1`–`4`. Also passed to custom renderers. |
 
-Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOptions` before any pixels are rendered — including per-effect options the chosen effect does not use (for example `{ strikes: 9 }` on `explosion` throws) and palette sources (palette files and inline palettes are loaded during validation). Pass only one of `palette` or `colors`; providing both throws `Specify either "colors" or "palette", not both.`
+Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOptions` before any pixels are rendered — including per-effect options the chosen effect does not use (for example `{ strikes: 9 }` on `explosion` throws) and palette sources (palette files and inline palettes are loaded during validation). Pass only one of `palette` or `colors`; providing both throws `Specify either "colors" or "palette", not both.` Custom effects are validated with the same rules by `renderCustomEffect` and `generateCustomEffect`.
 
 ## API reference
 
@@ -598,6 +652,15 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 | `defaultFramesFor(effect)` | Default frame count for one effect. |
 | `isEffectName(value)` | Type guard for `EffectName`. |
 | `EFFECT_DESCRIPTORS` | Frozen effect catalog (`readonly EffectDescriptor[]`). |
+
+### Custom effects
+
+| Export | Description |
+| --- | --- |
+| `defineEffect(definition)` | Validates and freezes a `CustomEffectDefinition` (`name`, optional `defaultFrames`, `render(ctx)`). |
+| `generateCustomEffect(definition, options?)` | Full pipeline for a custom effect: same options and stages as `generateEffect`, returning `GeneratedEffect`. |
+| `renderCustomEffect(definition, options?)` | Validates options, then returns the raw canonical-color `PixelGrid[]` frames (no palette lock, scaling, or packing). |
+| `DEFAULT_CUSTOM_FRAMES` | `8` — frame count used when neither the definition nor options specify one. |
 
 ### Effects and options constants
 
@@ -632,6 +695,17 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 | `fillPolygon(image, points, color)` | Fills a simple polygon at pixel centers, clipped to the canvas. |
 | `countOpaque(image)` | Counts pixels with non-zero alpha. |
 
+### Timing, dither, and math helpers
+
+| Export | Description |
+| --- | --- |
+| `frameTime(index, frames)` | Normalized frame time: `0` on the first frame, `1` on the last; a single frame sits at `0.5`. |
+| `dither(x, y)` | Checkerboard test for 50% stipple patterns: `true` when `(x + y) & 1 === 0`. |
+| `clamp(value, min, max)` | Clamps a number into `[min, max]`. |
+| `lerp(a, b, t)` | Linear interpolation, `a + (b - a) * t`. |
+| `smoothstep(edge0, edge1, value)` | Hermite smoothstep: `0` below `edge0`, `1` above `edge1`. |
+| `easeOutCubic(t)` | Cubic ease-out `1 - (1 - t)^3`, with `t` clamped to `[0, 1]`. |
+
 ### Ramps and PNG I/O
 
 | Export | Description |
@@ -640,7 +714,7 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 | `readPngFile(filePath)` / `writePngFile(filePath, image)` | PNG file helpers re-exported from `pixel-snap` (parent directories are created on write). |
 | `VERSION` | Library version string. |
 
-Result and option shapes are exported as TypeScript types: `EffectName`, `SlashDirection`, `FacingDirection`, `ShockwaveShape`, `EffectOptions`, `ResolvedEffectOptions`, `ManifestSettings`, `ManifestPalette`, `EffectDescriptor`, `EffectFrameInfo`, `EffectInfo`, `EffectManifest`, `GeneratedEffect`, `WriteEffectOptions`, `WrittenEffect`, `Rng`, and `Point`, plus re-exported `DistanceMetric`, `MetadataFormat`, `Palette`, `PaletteColor`, `PixelGrid`, `RGB`, `RGBA`, `SpriteFrameRect`, and `SpriteMetadata`.
+Result and option shapes are exported as TypeScript types: `EffectName`, `SlashDirection`, `FacingDirection`, `ShockwaveShape`, `EffectOptions`, `ResolvedEffectOptions`, `ManifestSettings`, `ManifestPalette`, `EffectDescriptor`, `EffectFrameInfo`, `EffectInfo`, `EffectManifest`, `GeneratedEffect`, `CustomEffectDefinition`, `WriteEffectOptions`, `WrittenEffect`, `Rng`, `Point`, and `RenderContext`, plus re-exported `DistanceMetric`, `MetadataFormat`, `Palette`, `PaletteColor`, `PixelGrid`, `RGB`, `RGBA`, `SpriteFrameRect`, and `SpriteMetadata`.
 
 The CLI is also importable for programmatic use: `src/cli.ts` (bundled as `dist/cli.js`) exports `runCli(argv, io?)` (returns the exit code; `io` accepts `writeStdout`, `writeStderr`, and `cwd`) and the summary types (`CliIO`, `FrameOutputSummary`, `EffectOutputSummary`, `GenerateSummary`, `ListSummary`).
 
@@ -649,7 +723,7 @@ The CLI is also importable for programmatic use: `src/cli.ts` (bundled as `dist/
 ```bash
 npm install        # installs the git-pinned pixel-snap (its prepare script builds dist/)
 npm run typecheck  # tsc --noEmit (strict)
-npm test           # vitest run (176 tests across 5 suites)
+npm test           # vitest run (195 tests across 6 suites)
 npm run build      # tsup -> dist/ (ESM, CJS, .d.ts, CLI binary)
 npm run dev        # tsup --watch
 ```
@@ -661,7 +735,7 @@ npm run dev        # tsup --watch
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull request, follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security issues privately as described in [SECURITY.md](SECURITY.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull request — it includes a step-by-step [Adding a new effect](CONTRIBUTING.md#adding-a-new-effect) guide, and the **New effect request** issue template is the place to propose built-in effects. For effects that don't need to live upstream, use [`defineEffect`](#custom-effects) in your own project. Follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
