@@ -5,6 +5,8 @@ on:
     tags: ['v*.*.*']
   workflow_dispatch:
 
+# `id-token: write` lets npm authenticate with OpenID Connect (Trusted Publishing)
+# instead of a long-lived NPM_TOKEN secret.
 permissions:
   contents: read
   id-token: write
@@ -22,7 +24,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          registry-url: https://registry.npmjs.org
+
+      # Trusted Publishing needs npm >= 11.5.1; Node 22 ships npm 10.x.
+      # Do not set `registry-url` on setup-node: it writes an ${NODE_AUTH_TOKEN}
+      # placeholder to .npmrc that breaks OIDC publishes when no token is set.
+      - name: Update npm for Trusted Publishing
+        run: npm install -g npm@latest
 
       - name: Verify tag matches package version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -34,12 +41,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Trusted Publishing setup (recommended, no secrets):
+      #   npmjs.com -> vfx-forge -> Settings -> Trusted Publishing -> GitHub Actions
+      #   Organization/User: PIXLORA-IO, Repository: vfx-forge, Workflow: publish.yml
+      #   (leave Environment empty)
+      # With that configured, this job authenticates through OIDC and no NPM_TOKEN
+      # secret is needed.
+      #
+      # Manual / token fallback: if the NPM_TOKEN repository secret is set (an npm
+      # granular access token with read/write access to vfx-forge and 2FA bypass),
+      # it is written to .npmrc instead and used for a classic token publish.
       - name: Publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::Repository secret NPM_TOKEN is not configured. Add an npm granular access token with publish rights for vfx-forge under Settings -> Secrets and variables -> Actions, then re-run this workflow."
-            exit 1
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "Publishing with the NPM_TOKEN secret"
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> "$HOME/.npmrc"
+          else
+            echo "Publishing with npm Trusted Publishing (OIDC)"
           fi
           npm publish --provenance --access public

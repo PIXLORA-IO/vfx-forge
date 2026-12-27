@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { HEAL_RAMP } from '../ramps';
+import { HEAL_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { dither, frameTime, type RenderContext } from './util';
@@ -22,6 +22,7 @@ interface Sparkle {
  */
 export function renderHeal(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed } = ctx;
+  const heal = resolveRamp(ctx.ramp, HEAL_RAMP);
   const rng = createRng(mixSeed(seed, 0x4ea1));
   const center = size / 2;
   const ringY = size * 0.74;
@@ -61,7 +62,7 @@ export function renderHeal(ctx: RenderContext): PixelGrid[] {
           if (delta > half) continue;
           if (!dither(x, y)) continue;
           if (hash2(x, y, fadeSeed) > ringFade * 1.05) continue;
-          const color = delta < half * 0.45 ? (HEAL_RAMP[1] as RGBA) : (HEAL_RAMP[2] as RGBA);
+          const color = delta < half * 0.45 ? (heal[1] as RGBA) : (heal[2] as RGBA);
           setPixel(canvas, x, y, color);
         }
       }
@@ -88,18 +89,18 @@ export function renderHeal(ctx: RenderContext): PixelGrid[] {
       };
 
       if (wide) {
-        const tipColor = HEAL_RAMP[4] as RGBA;
+        const tipColor = heal[4] as RGBA;
         place(cx - 2, cy, tipColor);
         place(cx + 2, cy, tipColor);
         place(cx, cy - 2, tipColor);
         place(cx, cy + 2, tipColor);
       }
-      const armColor = (wide ? HEAL_RAMP[1] : HEAL_RAMP[2]) as RGBA;
+      const armColor = (wide ? heal[1] : heal[2]) as RGBA;
       place(cx - 1, cy, armColor);
       place(cx + 1, cy, armColor);
       place(cx, cy - 1, armColor);
       place(cx, cy + 1, armColor);
-      place(cx, cy, HEAL_RAMP[0] as RGBA);
+      place(cx, cy, heal[0] as RGBA);
     }
 
     out.push(canvas);

@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { ENERGY_RAMP } from '../ramps';
+import { ENERGY_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { dither, frameTime, type RenderContext } from './util';
@@ -20,6 +20,7 @@ const BINS = 18; // width-pulse segments along the beam
  */
 export function renderBeam(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed, direction } = ctx;
+  const energy = resolveRamp(ctx.ramp, ENERGY_RAMP);
   const rng = createRng(mixSeed(seed, 0xbea3));
   const rotation = ROTATIONS[direction];
   const cosR = Math.cos(rotation);
@@ -62,11 +63,11 @@ export function renderBeam(ctx: RenderContext): PixelGrid[] {
           if (fade < 0.98 && hash2(x, y, fadeSeed) > fade * 1.05) continue;
 
           if (absLy <= core) {
-            setPixel(canvas, x, y, ENERGY_RAMP[0] as RGBA);
+            setPixel(canvas, x, y, energy[0] as RGBA);
           } else if (absLy <= core * haloScale) {
-            setPixel(canvas, x, y, ENERGY_RAMP[1] as RGBA);
+            setPixel(canvas, x, y, energy[1] as RGBA);
           } else if (dither(x, y)) {
-            const color = hash2(bin, 23, pulseSeed) < 0.35 ? ENERGY_RAMP[3] : ENERGY_RAMP[2];
+            const color = hash2(bin, 23, pulseSeed) < 0.35 ? energy[3] : energy[2];
             setPixel(canvas, x, y, color as RGBA);
           }
         }

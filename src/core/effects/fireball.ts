@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, lerp, smoothstep } from '../math';
-import { FIRE_RAMP } from '../ramps';
+import { FIRE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { FacingDirection, PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -27,6 +27,7 @@ const FACING_VECTORS: Record<FacingDirection, readonly [number, number]> = {
  */
 export function renderFireball(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed, facing } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0xf1b0));
   const [dx, dy] = FACING_VECTORS[facing];
   const cx = size / 2;
@@ -80,13 +81,13 @@ export function renderFireball(ctx: RenderContext): PixelGrid[] {
             if (hash2(x, y, dissolveSeed) < dissolve) continue;
             let color: RGBA;
             if (headDist < 0.34) {
-              color = FIRE_RAMP[0] as RGBA;
+              color = fire[0] as RGBA;
             } else if (headDist < 0.58) {
-              color = FIRE_RAMP[1] as RGBA;
+              color = fire[1] as RGBA;
             } else if (headDist < 0.82) {
-              color = FIRE_RAMP[2] as RGBA;
+              color = fire[2] as RGBA;
             } else {
-              color = FIRE_RAMP[3] as RGBA;
+              color = fire[3] as RGBA;
             }
             setPixel(canvas, x, y, color);
             continue;
@@ -109,15 +110,15 @@ export function renderFireball(ctx: RenderContext): PixelGrid[] {
           const heat = 0.24 + 0.54 * q + 0.24 * absNx + Math.sin(q * 9 + phase - t * 8) * 0.04;
           let color: RGBA;
           if (heat < 0.3) {
-            color = FIRE_RAMP[1] as RGBA;
+            color = fire[1] as RGBA;
           } else if (heat < 0.46) {
-            color = FIRE_RAMP[2] as RGBA;
+            color = fire[2] as RGBA;
           } else if (heat < 0.64) {
-            color = FIRE_RAMP[3] as RGBA;
+            color = fire[3] as RGBA;
           } else if (heat < 0.8) {
-            color = FIRE_RAMP[4] as RGBA;
+            color = fire[4] as RGBA;
           } else {
-            color = FIRE_RAMP[5] as RGBA;
+            color = fire[5] as RGBA;
           }
           setPixel(canvas, x, y, color);
         }
@@ -133,10 +134,10 @@ export function renderFireball(ctx: RenderContext): PixelGrid[] {
         const sv = (spark.offset + spark.drift * local) * size + Math.sin(local * 6 + phase) * size * 0.025;
         const sx = Math.floor(cx + dx * su - dy * sv);
         const sy = Math.floor(cy + dy * su + dx * sv);
-        const color = local < 0.45 ? (FIRE_RAMP[1] as RGBA) : (FIRE_RAMP[3] as RGBA);
+        const color = local < 0.45 ? (fire[1] as RGBA) : (fire[3] as RGBA);
         setPixel(canvas, sx, sy, color);
         if (size >= 40 && local < 0.5) {
-          setPixel(canvas, Math.floor(cx + dx * (su - 1) - dy * sv), Math.floor(cy + dy * (su - 1) + dx * sv), FIRE_RAMP[2] as RGBA);
+          setPixel(canvas, Math.floor(cx + dx * (su - 1) - dy * sv), Math.floor(cy + dy * (su - 1) + dx * sv), fire[2] as RGBA);
         }
       }
     }

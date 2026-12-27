@@ -1,5 +1,5 @@
 import { createCanvas, pointInPolygon, setPixel, type Point } from '../draw';
-import { FIRE_RAMP, ROCK_RAMP } from '../ramps';
+import { FIRE_RAMP, ROCK_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -26,6 +26,7 @@ interface Fragment {
  */
 export function renderDebris(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0xdeb5));
   const center = size / 2;
   const scale = size / 32;
@@ -55,7 +56,7 @@ export function renderDebris(ctx: RenderContext): PixelGrid[] {
       phase: rng.range(0, Math.PI * 2),
       life: rng.range(0.8, 1),
       sides,
-      color: ember ? (FIRE_RAMP[rng.next() < 0.5 ? 2 : 3] as RGBA) : rockColor,
+      color: ember ? (fire[rng.next() < 0.5 ? 2 : 3] as RGBA) : rockColor,
     });
   }
 

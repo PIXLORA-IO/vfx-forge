@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { FIRE_RAMP, SMOKE_RAMP } from '../ramps';
+import { FIRE_RAMP, SMOKE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { dither, frameTime, type RenderContext } from './util';
@@ -35,6 +35,7 @@ function smokeBand(u: number): number {
  */
 export function renderExplosion(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0x0e1));
   const center = size / 2;
   const maxR = size * 0.44;
@@ -97,7 +98,7 @@ export function renderExplosion(ctx: RenderContext): PixelGrid[] {
           color = SMOKE_RAMP[smokeBand(u)] as RGBA;
         } else {
           const band = Math.min(5, fireBand(u) + coolShift);
-          color = FIRE_RAMP[band] as RGBA;
+          color = fire[band] as RGBA;
         }
         setPixel(canvas, x, y, color);
       }
@@ -110,10 +111,10 @@ export function renderExplosion(ctx: RenderContext): PixelGrid[] {
       const dist = spark.speed * easeOutCubic(local);
       const sx = Math.floor(center + Math.cos(spark.angle) * dist);
       const sy = Math.floor(center + Math.sin(spark.angle) * dist);
-      const color = local < 0.45 ? (FIRE_RAMP[1] as RGBA) : (FIRE_RAMP[3] as RGBA);
+      const color = local < 0.45 ? (fire[1] as RGBA) : (fire[3] as RGBA);
       setPixel(canvas, sx, sy, color);
       if (size >= 40 && local < 0.5) {
-        setPixel(canvas, sx + 1, sy, FIRE_RAMP[2] as RGBA);
+        setPixel(canvas, sx + 1, sy, fire[2] as RGBA);
       }
     }
 

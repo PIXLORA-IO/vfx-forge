@@ -32,16 +32,18 @@ src/
 ├── types.ts              Shared option, result, manifest, and info types
 ├── version.ts            Library version string (keep in sync with package.json)
 ├── io/
-│   └── output.ts         Writes sheet.png, sheet.json, manifest.json, and optional frames/
+│   ├── output.ts         Writes sheet.png, sheet.json, manifest.json, and optional frames/ and preview.gif
+│   └── gif.ts            Pure-JS GIF89a encoder (encodeGif) with no native dependencies
 └── core/
-    ├── options.ts        Effect catalog, defaults, validation, and normalization
-    ├── pipeline.ts       Full pipeline (render, palette lock, upscale, pack, metadata, manifest)
+    ├── options.ts        Effect catalog, defaults, validation, and normalization (incl. outline, flips, ramp)
+    ├── pipeline.ts       Full pipeline (render, post-process, palette lock, upscale, pack, metadata, manifest)
+    ├── postprocess.ts    Outline and mirror post-processing (flipHorizontal, flipVertical, postProcessFrames)
     ├── custom.ts         defineEffect, renderCustomEffect, generateCustomEffect for user-defined effects
     ├── render.ts         Maps effect names to renderers
     ├── rng.ts            Seeded mulberry32 RNG, stateless hash, seed mixing
     ├── draw.ts           Canvas, pixel, line, circle, and polygon primitives
     ├── math.ts           clamp, lerp, smoothstep, easeOutCubic
-    ├── ramps.ts          Canonical ramps (18) and the THEME_RAMPS theme-to-ramp map
+    ├── ramps.ts          Canonical ramps (18), THEME_RAMPS, and custom-ramp helpers (resampleRamp, resolveRamp)
     ├── themed.ts         Theme and form catalog (EFFECT_THEMES, EFFECT_FORMS) and renderThemedEffect
     └── effects/
         ├── util.ts       Shared RenderContext, normalized frame time, dither test
@@ -61,18 +63,18 @@ src/
         ├── firewall.ts   Row of flame tongues flaring up across the ground
         ├── flame-breath.ts  Directional cone of fire blasted from a white-hot mouth
         └── themed/       Shared themed form renderers (one file per form, plus shared.ts helpers)
-test/                     Vitest suites (helpers, rng, draw, effects, pipeline, custom, CLI)
+test/                     Vitest suites (helpers, rng, draw, effects, pipeline, custom, postprocess, gif, CLI)
 assets/                   README logo and demo images
 ```
 
 ## Coding guidelines
 
 - **Strict TypeScript.** Avoid `any`; prefer explicit types and existing type guards.
-- **Minimal dependencies.** Runtime dependencies are intentionally limited to `commander` and `pixel-snap`. `pixel-snap` is pinned to an exact GitHub commit in `package.json`; bump the pin and re-run the suite when updating it. Open an issue before proposing a new dependency.
-- **Pure JavaScript only.** Rendering and PNG processing must stay portable across Windows, macOS, and Linux without native modules or `node-gyp`.
+- **Minimal dependencies.** Runtime dependencies are intentionally limited to `commander` and `pixel-snap`. `pixel-snap` is consumed from npm as `^1.1.0`; bump that range and re-run `npm install` to update `package-lock.json` when upgrading it. Open an issue before proposing a new dependency.
+- **Pure JavaScript only.** Rendering, PNG processing, and GIF encoding must stay portable across Windows, macOS, and Linux without native modules or `node-gyp`.
 - **Deterministic, offline core.** Functions in `src/core/` must not make network calls, use AI services, read environment-specific state, or mutate their inputs. Every effect must be a pure function of its resolved options and seed — never use `Math.random()`, `Date`, or wall-clock timing.
-- **No I/O in the core.** Core functions operate on in-memory `PixelGrid` values; logging, directory creation, and file output belong in `src/cli.ts` and `src/io/output.ts`.
-- **Prefer `pixel-snap` for pixel plumbing.** Palette loading, quantization, Median-Cut, nearest-neighbor upscaling, sheet packing, metadata, and PNG I/O come from `pixel-snap`; prefer those exports over re-implementing them here. Add small local helpers to `src/core/draw.ts` or `src/core/math.ts` only when they are effect-specific.
+- **No I/O in the core.** Core functions operate on in-memory `PixelGrid` values; logging, directory creation, and file output belong in `src/cli.ts` and `src/io/output.ts`. `src/io/gif.ts` encodes in memory and returns bytes, so it never touches the filesystem.
+- **Prefer `pixel-snap` for pixel plumbing.** Palette loading (including `.hex`, `.gpl`, and `.pal` files), quantization, Median-Cut, nearest-neighbor upscaling, sheet packing, metadata, outline expansion (`addOutline`), and PNG I/O come from `pixel-snap`; prefer those exports over re-implementing them here. Add small local helpers to `src/core/draw.ts` or `src/core/math.ts` only when they are effect-specific.
 - **Keep the effect contract explicit.** Each renderer receives a `RenderContext` and returns exactly `frames` square `size × size` canvases; frame time comes from `frameTime(index, frames)`. New per-effect parameters must be validated in `src/core/options.ts` for every effect (including effects that ignore them), surfaced in `EFFECT_DESCRIPTORS`, wired through the CLI, and documented.
 - **Keep interfaces consistent.** When adding or changing options, update `src/types.ts`, `src/core/options.ts`, `src/core/pipeline.ts`, each affected renderer, the CLI, tests, and `README.md` together.
 - **Match the existing style.** Keep code and comments concise and focused on intent.
@@ -83,10 +85,10 @@ You don't need to modify this repository to ship your own effect: `defineEffect`
 
 To propose a new built-in effect, open a **New effect request** issue first — the issue template asks for the name, how it should look and move, suggested frames, per-effect parameters, and references. Once the design is agreed on, a pull request adds the effect in these places:
 
-1. **Renderer** — create `src/core/effects/<name>.ts` exporting a pure `(ctx: RenderContext) => PixelGrid[]` function. Draw from the canonical ramps in `src/core/ramps.ts`, derive time with `frameTime(index, ctx.frames)`, seed with `createRng(mixSeed(ctx.seed, salt))` and `hash2`, keep the last frame empty so playback returns cleanly to nothing (sparse ghost frames such as `lightning`'s are the exception), and make sure it renders at every `size` from `8` to `128` and every frame count from `1` to `64`.
+1. **Renderer** — create `src/core/effects/<name>.ts` exporting a pure `(ctx: RenderContext) => PixelGrid[]` function. Draw from the canonical ramps in `src/core/ramps.ts` — wrap the effect's primary ramp with `resolveRamp(ctx.ramp, <ramp>)` so custom `--ramp` options apply automatically; derive time with `frameTime(index, ctx.frames)`, seed with `createRng(mixSeed(ctx.seed, salt))` and `hash2`, keep the last frame empty so playback returns cleanly to nothing (sparse ghost frames such as `lightning`'s are the exception), and make sure it renders at every `size` from `8` to `128` and every frame count from `1` to `64`.
 2. **Catalog** — add the slug to `BASE_EFFECT_NAMES` in `src/types.ts` (it flows into `EFFECT_NAMES`, ahead of the themed entries) and an entry to `BASE_EFFECT_META` in `src/core/options.ts` (`summary`, `defaultFrames`, `params`). The CLI `--list`, default frames, option validation, and `listEffects()` all derive from these.
 3. **Renderer map** — register the renderer in `BASE_RENDERERS` in `src/core/render.ts`; the `Record<BaseEffectName, Renderer>` type makes TypeScript flag a missing entry. Themed names route to `renderThemedEffect` and need no entry here.
-4. **Tests** — add the effect to `EFFECT_CASES` and `BASE_RAMPS` in `test/effects.test.ts` and to its catalog-order assertions, update the `--list` expectations in `test/cli.test.ts` (human-readable and `--json`), and add a per-effect variant test for any new parameter. `test/pipeline.test.ts` runs its determinism and raw-frame checks over `EFFECT_NAMES` automatically.
+4. **Tests** — add the effect to `EFFECT_CASES` and `BASE_RAMPS` in `test/effects.test.ts` and to its catalog-order assertions, update the `--list` expectations in `test/cli.test.ts` (human-readable and `--json`), and add a per-effect variant test for any new parameter. `test/pipeline.test.ts` runs its determinism and raw-frame checks over `EFFECT_NAMES` automatically, and `test/postprocess.test.ts` covers outline, flips, and custom ramps for every built-in effect.
 5. **Docs and demo assets** — add the effect to the catalog table and bullets, the Demo section, the CLI `--list` block, and the default-frame lists in `README.md`; regenerate its `assets/demo-<name>.png` strip and the `assets/demo-sheet.png` contact sheet with `generateEffect(effect, { seed: 7, size: 32, palette: 'pico8', scale: 2 })` at the effect's default frame count, matching the existing layout.
 6. **New per-effect parameters** (only if needed) — extend `EffectOptions` and `ResolvedEffectOptions` in `src/types.ts`, add validation and defaults in `src/core/options.ts`, list the parameter name in that effect's `params`, pass it through the CLI in `src/cli.ts`, and document it in the `README.md` option tables. Validation applies to every effect, even those that ignore the parameter.
 
@@ -105,7 +107,7 @@ Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull
 - Tests use **Vitest** and run entirely in-memory or in temporary directories created per test.
 - Do not add binary fixtures, network access, or tests that depend on wall-clock timing. The demo images in `assets/` are for documentation only.
 - Cover normal behavior, edge cases, and invalid input. Most validation errors are `RangeError` or `TypeError`.
-- Effect tests assert invariants across seeds and sizes (frame count, dimensions, non-empty frames, fade-out, palette lock, determinism); pipeline tests assert exact manifests, metadata, and packing output; CLI tests drive `runCli` in-process with captured streams and per-test temp directories, so no child processes are spawned and the suite runs identically on every OS.
+- Effect tests assert invariants across seeds and sizes (frame count, dimensions, non-empty frames, fade-out, palette lock, determinism); pipeline tests assert exact manifests, metadata, and packing output; post-processing and GIF tests (`test/postprocess.test.ts`, `test/gif.test.ts`) verify outlines, flips, custom ramps, and GIF decoding with the in-repo decoder helper (`test/gif-decode.ts`); CLI tests drive `runCli` in-process with captured streams and per-test temp directories, so no child processes are spawned and the suite runs identically on every OS.
 - When intentionally changing an effect's look, update the deterministic expectations deliberately and include a seed and option set that reproduces the result in the pull request.
 - Run `npm test` and `npm run typecheck` before opening a pull request.
 
@@ -129,11 +131,13 @@ Releases are published to npm from GitHub Actions by the `Publish` workflow (`.g
 4. Commit the release, then tag it and push the tag:
 
    ```bash
-   git tag -a v1.2.0 -m "vfx-forge 1.2.0"
-   git push origin v1.2.0
+   git tag -a v1.3.0 -m "vfx-forge 1.3.0"
+   git push origin v1.3.0
    ```
 
-5. The tag push triggers the `Publish` workflow: it checks that the tag matches `package.json`, installs dependencies, then runs `npm publish --provenance --access public` (`prepublishOnly` re-runs typecheck, tests, and build). The workflow needs an `NPM_TOKEN` repository secret — an npm granular access token with read/write access to `vfx-forge` and 2FA bypass enabled.
+5. The tag push triggers the `Publish` workflow: it checks that the tag matches `package.json`, installs dependencies, upgrades the runner's npm (Trusted Publishing needs npm `>= 11.5.1`), then runs `npm publish --provenance --access public` (`prepublishOnly` runs typecheck and tests, and `prepare` builds once).
+   - **Trusted Publishing (recommended, no secret):** on npmjs.com open the `vfx-forge` package → **Settings → Trusted Publishing → GitHub Actions** and add Organization/User `PIXLORA-IO`, Repository `vfx-forge`, Workflow `publish.yml` (leave Environment empty). The workflow then authenticates through OIDC using its `id-token: write` permission.
+   - **Manual / token fallback:** if the `NPM_TOKEN` repository secret is set (an npm granular access token with read/write access to `vfx-forge` and 2FA bypass enabled), the workflow writes it to `.npmrc` and publishes with that token instead. Without either setup, the publish step fails with npm's authentication error.
 6. Create the matching GitHub release from the tag and paste the `CHANGELOG.md` section into its notes.
 
-To publish manually instead, run `npm publish` from a clean checkout with a valid npm login (`prepublishOnly` guards the gate).
+To publish manually instead, run `npm publish` from a clean checkout with a valid npm login (`prepublishOnly` runs typecheck and tests, and `prepare` builds once).

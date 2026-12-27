@@ -95,6 +95,10 @@ describe('generateEffect defaults', () => {
         facing: 'right',
         shape: 'ring',
         strikes: 1,
+        outline: null,
+        flipX: false,
+        flipY: false,
+        ramp: null,
       },
       palette: null,
       sheet: {
@@ -636,6 +640,7 @@ describe('writeEffectOutput', () => {
     expect(written.metadata).toBe(path.join(dir, 'sheet.json'));
     expect(written.manifest).toBe(path.join(dir, 'manifest.json'));
     expect(written.framesDir).toBeNull();
+    expect(written.preview).toBeNull();
     expect(readdirSync(dir).sort()).toEqual(['manifest.json', 'sheet.json', 'sheet.png']);
 
     expect(imagesEqual(readPngFile(written.sheet), result.sheet)).toBe(true);

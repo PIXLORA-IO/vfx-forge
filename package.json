@@ -1,6 +1,6 @@
 {
   "name": "vfx-forge",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Bake seeded, palette-locked pixel-art VFX sprite sheets for games — 335 built-in effects: 15 classics plus 16 themes x 20 forms (fire, ice, storm, arcane, shadow, and more) — in one offline pass.",
   "license": "MIT",
   "author": "PIXLORA (https://pixlora.io.vn)",
@@ -30,7 +30,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "vfx-forge": "./dist/cli.js"
+    "vfx-forge": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -53,7 +53,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "prepare": "npm run build",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "keywords": [
     "vfx",

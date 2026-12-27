@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { FIRE_RAMP } from '../ramps';
+import { FIRE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { FacingDirection, PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -26,6 +26,7 @@ const FACING_ANGLES: Record<FacingDirection, number> = {
  */
 export function renderMuzzleFlash(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed, facing } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0x3a2f));
   const facingAngle = FACING_ANGLES[facing];
   const dirX = Math.cos(facingAngle);
@@ -84,13 +85,13 @@ export function renderMuzzleFlash(ctx: RenderContext): PixelGrid[] {
           const q = reach > 0 ? d / reach : 0;
           let color: RGBA;
           if (d <= coreRadius * 0.85) {
-            color = FIRE_RAMP[0] as RGBA;
+            color = fire[0] as RGBA;
           } else if (q < 0.38) {
-            color = FIRE_RAMP[1] as RGBA;
+            color = fire[1] as RGBA;
           } else if (q < 0.72) {
-            color = FIRE_RAMP[2] as RGBA;
+            color = fire[2] as RGBA;
           } else {
-            color = FIRE_RAMP[3] as RGBA;
+            color = fire[3] as RGBA;
           }
           setPixel(canvas, x, y, color);
         }
@@ -105,11 +106,11 @@ export function renderMuzzleFlash(ctx: RenderContext): PixelGrid[] {
       const angle = facingAngle + ember.angle;
       const px = Math.floor(originX + Math.cos(angle) * dist);
       const py = Math.floor(originY + Math.sin(angle) * dist);
-      const color = local < 0.45 ? (FIRE_RAMP[1] as RGBA) : (FIRE_RAMP[3] as RGBA);
+      const color = local < 0.45 ? (fire[1] as RGBA) : (fire[3] as RGBA);
       setPixel(canvas, px, py, color);
       if (size >= 40 && local < 0.5) {
         // Short streak trailing back toward the muzzle.
-        setPixel(canvas, px - Math.round(dirX), py - Math.round(dirY), FIRE_RAMP[2] as RGBA);
+        setPixel(canvas, px - Math.round(dirX), py - Math.round(dirY), fire[2] as RGBA);
       }
     }
 

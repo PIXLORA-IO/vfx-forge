@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { FIRE_RAMP } from '../ramps';
+import { FIRE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -11,6 +11,7 @@ import { frameTime, type RenderContext } from './util';
  */
 export function renderHitFlash(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0x0f1a5));
   const center = size / 2;
   const lengthJitter = rng.range(0.88, 1.06);
@@ -45,11 +46,11 @@ export function renderHitFlash(ctx: RenderContext): PixelGrid[] {
 
           let color: RGBA;
           if (d <= coreRadius * 0.8) {
-            color = FIRE_RAMP[0] as RGBA;
+            color = fire[0] as RGBA;
           } else if (reach > 0 && d / reach < 0.55) {
-            color = FIRE_RAMP[1] as RGBA;
+            color = fire[1] as RGBA;
           } else {
-            color = FIRE_RAMP[2] as RGBA;
+            color = fire[2] as RGBA;
           }
           setPixel(canvas, x, y, color);
         }

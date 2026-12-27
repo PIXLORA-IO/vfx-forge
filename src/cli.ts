@@ -5,7 +5,9 @@ import path from 'node:path';
 import {
   BUILTIN_PALETTE_NAMES,
   METADATA_FORMATS,
+  formatHexColor,
   isMetadataFormat,
+  parseHexColor,
   type MetadataFormat,
 } from 'pixel-snap';
 import {
@@ -13,9 +15,11 @@ import {
   FACING_DIRECTIONS,
   MAX_COLORS,
   MAX_FRAMES,
+  MAX_RAMP_COLORS,
   MAX_SIZE,
   MAX_STRIKES,
   MIN_FRAMES,
+  MIN_RAMP_COLORS,
   MIN_SIZE,
   SHOCKWAVE_SHAPES,
   SLASH_DIRECTIONS,
@@ -23,6 +27,7 @@ import {
   generateEffect,
   isEffectName,
   listEffects,
+  parseRampColors,
   resolveEffectOptions,
 } from './index';
 import type {
@@ -57,6 +62,7 @@ export interface EffectOutputSummary {
   metadata: string;
   manifest: string;
   framesDir: string | null;
+  preview: string | null;
   settings: ManifestSettings;
   palette: ManifestPalette | null;
   layout: {
@@ -105,7 +111,12 @@ interface CommandOptions {
   facing?: string;
   shape?: string;
   strikes?: string;
+  outline?: string;
+  flipX: boolean;
+  flipY: boolean;
+  ramp?: string;
   pngs: boolean;
+  gif: boolean;
   json: boolean;
 }
 
@@ -211,6 +222,22 @@ function parseFacingOption(raw: string): FacingDirection {
   return value as FacingDirection;
 }
 
+function parseOutlineOption(raw: string): string {
+  try {
+    return formatHexColor(parseHexColor(raw));
+  } catch {
+    throw new Error(`Invalid --outline "${raw}": expected a hex color like #1a0d1f.`);
+  }
+}
+
+function parseRampOption(raw: string): string[] {
+  try {
+    return parseRampColors(raw).map((color) => formatHexColor(color));
+  } catch (error) {
+    throw new Error(`Invalid --ramp "${raw}": ${errorMessage(error)}`);
+  }
+}
+
 function parseEffectName(raw: string): EffectName {
   const value = raw.trim().toLowerCase();
   if (!isEffectName(value)) {
@@ -224,7 +251,7 @@ function parseEffectName(raw: string): EffectName {
 function resolvePaletteOption(raw: string, cwd: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
-    throw new Error('Invalid --palette "": expected a palette name or a .hex/.gpl file path.');
+    throw new Error('Invalid --palette "": expected a palette name or a .hex/.gpl/.pal file path.');
   }
   if ((BUILTIN_PALETTE_NAMES as readonly string[]).includes(trimmed.toLowerCase())) {
     return trimmed;
@@ -261,6 +288,10 @@ function buildEffectOptions(opts: CommandOptions, cwd: string): EffectOptions {
     padding: parseIntegerOption(opts.padding, '--padding', 0),
     format: parseFormatOption(opts.format),
   };
+  if (opts.flipX) options.flipX = true;
+  if (opts.flipY) options.flipY = true;
+  if (opts.outline !== undefined) options.outline = parseOutlineOption(opts.outline);
+  if (opts.ramp !== undefined) options.ramp = parseRampOption(opts.ramp);
   if (opts.seed !== undefined) options.seed = parseIntegerOption(opts.seed, '--seed', 0, 0xffffffff);
   if (opts.size !== undefined) options.size = parseIntegerOption(opts.size, '--size', MIN_SIZE, MAX_SIZE);
   if (opts.frames !== undefined) {
@@ -316,7 +347,10 @@ function runGenerate(rawEffects: string[], opts: CommandOptions, ctx: RunContext
   const outputs: EffectOutputSummary[] = [];
   for (const job of jobs) {
     const result = generateEffect(job.effect, options);
-    const written = writeEffectOutput(result, job.outputDir, { pngs: Boolean(opts.pngs) });
+    const written = writeEffectOutput(result, job.outputDir, {
+      pngs: Boolean(opts.pngs),
+      gif: Boolean(opts.gif),
+    });
 
     const frameSummaries: FrameOutputSummary[] = result.manifest.frames.map((frame) => ({
       index: frame.index,
@@ -342,6 +376,9 @@ function runGenerate(rawEffects: string[], opts: CommandOptions, ctx: RunContext
         `Wrote ${displayPath(written.framesDir, ctx.cwd)}${path.sep} (${result.info.count} frame${result.info.count === 1 ? '' : 's'})`,
       );
     }
+    if (written.preview !== null) {
+      ctx.log(`Wrote ${displayPath(written.preview, ctx.cwd)}`);
+    }
 
     outputs.push({
       effect: job.effect,
@@ -350,6 +387,7 @@ function runGenerate(rawEffects: string[], opts: CommandOptions, ctx: RunContext
       metadata: written.metadata,
       manifest: written.manifest,
       framesDir: written.framesDir,
+      preview: written.preview,
       settings: result.manifest.settings,
       palette: result.manifest.palette,
       layout: {
@@ -400,7 +438,7 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
     .option('--size <n>', `square canvas edge in pixels, ${MIN_SIZE}-${MAX_SIZE} (default 32)`)
     .option('--frames <n>', `number of animation frames, ${MIN_FRAMES}-${MAX_FRAMES} (default per effect)`)
     .option('--fps <n>', 'frame rate used for frame durations, 1000 / fps ms (default 12)')
-    .option('-p, --palette <name|path>', 'lock colors to a built-in palette name or a .hex/.gpl file')
+    .option('-p, --palette <name|path>', 'lock colors to a built-in palette name or a .hex/.gpl/.pal file')
     .option('-c, --colors <n>', 'quantize all frames to one shared Median-Cut palette of N colors')
     .option('--metric <metric>', 'palette distance metric: euclidean or perceptual', 'euclidean')
     .option('-s, --scale <n>', 'integer nearest-neighbor upscale applied after palette locking', '1')
@@ -411,7 +449,15 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
     .option('--facing <facing>', 'muzzle-flash, fireball, and flame-breath only: right, left, up, or down')
     .option('--shape <shape>', 'shockwave and themed wave: ring or ground')
     .option('--strikes <n>', `lightning and themed chain: parallel bolts per frame, 1-${MAX_STRIKES}`)
+    .option('--outline <hex>', 'add a 1px outline in this hex color around opaque pixels (4-connected)')
+    .option('--flip-x', 'mirror every frame horizontally', false)
+    .option('--flip-y', 'mirror every frame vertically', false)
+    .option(
+      '--ramp <colors>',
+      `custom hot-to-cool color ramp as comma-separated hex colors, ${MIN_RAMP_COLORS}-${MAX_RAMP_COLORS} colors, e.g. "#ffffff,#ffea80,#ff5c1a,#3a1010"`,
+    )
     .option('--pngs', 'also write each final frame to frames/<name>.png', false)
+    .option('--gif', 'also write an animated preview.gif at the effect fps', false)
     .option('--json', 'print a machine-readable JSON summary to stdout', false)
     .configureOutput({ writeOut, writeErr })
     .addHelpText(
@@ -448,6 +494,11 @@ Examples:
   $ vfx-forge fire-rain --palette pico8
   $ vfx-forge fire-shield --size 48 --pngs
 
+  # Post-processing: outlined, mirrored, custom ramp, and an animated GIF preview
+  $ vfx-forge explosion --outline "#1a0d1f" --gif
+  $ vfx-forge fireball --facing left --flip-x --ramp "#ffffff,#ffea80,#ff5c1a,#3a1010"
+  $ vfx-forge slash --flip-y --palette pico8 --gif --pngs
+
   # List the built-in effects
   $ vfx-forge --list
 
@@ -456,6 +507,12 @@ Per-effect options:
   --facing <right|left|up|down>                muzzle-flash, fireball, and flame-breath aim direction (default right)
   --shape <ring|ground>                        shockwave and themed wave ring or ground ellipse (default ring)
   --strikes <1-4>                              lightning and themed chain bolts drawn per frame (default 1)
+
+Post-processing options (all effects, including custom renderers):
+  --outline <hex>                1px outline around opaque pixels (4-connected), added before palette locking
+  --flip-x / --flip-y             mirror every frame horizontally / vertically
+  --ramp <colors>                 custom hot-to-cool ramp, ${MIN_RAMP_COLORS}-${MAX_RAMP_COLORS} comma-separated hex colors; replaces the effect's primary ramp
+  --gif                           also write preview.gif animated at the effect fps
 
 Without -o, a single effect writes to ./<effect>-<seed>/ in the current directory.`,
     )

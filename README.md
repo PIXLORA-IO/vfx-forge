@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat&labelColor=30363d" alt="License: MIT" /></a>
-  <a href="https://www.npmjs.com/package/vfx-forge"><img src="https://img.shields.io/badge/npm-not%20published%20yet-cb3837?style=flat&labelColor=30363d" alt="npm: not published yet" /></a>
+  <a href="https://www.npmjs.com/package/vfx-forge"><img src="https://img.shields.io/npm/v/vfx-forge?style=flat&labelColor=30363d" alt="npm: vfx-forge" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D18-3fb950?style=flat&labelColor=30363d" alt="Node.js >= 18" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/dependencies-2-8b5cf6?style=flat&labelColor=30363d" alt="Dependencies: 2" /></a>
 </p>
@@ -35,26 +35,20 @@
 
 Requires **Node.js 18 or newer**.
 
-> **Not on npm yet.** Until the npm release goes live, install straight from GitHub — npm clones the repository and builds it locally through its `prepare` script, and fetches its `pixel-snap` dependency from GitHub automatically.
-
 ```bash
 # Run the CLI without installing
-npx github:PIXLORA-IO/vfx-forge --help
+npx vfx-forge --help
 
 # Or install it globally
-npm install -g github:PIXLORA-IO/vfx-forge
+npm install -g vfx-forge
 
 # Use it as a library in your project
-npm install github:PIXLORA-IO/vfx-forge
+npm install vfx-forge
 ```
 
-Once published, the shorter `npx vfx-forge`, `npm install -g vfx-forge`, and `npm install vfx-forge` commands will work as usual.
-
-`vfx-forge` is part of the PIXLORA pixel-art toolchain: every effect is drawn procedurally from seeded math and canonical color ramps, then handed to [pixel-snap](https://github.com/PIXLORA-IO/pixel-snap) for palette locking, nearest-neighbor upscaling, sheet packing, and engine metadata. `pixel-snap` is included as a dependency and is pinned to an exact GitHub commit.
+`vfx-forge` is part of the PIXLORA pixel-art toolchain: every effect is drawn procedurally from seeded math and canonical color ramps, then handed to [pixel-snap](https://github.com/PIXLORA-IO/pixel-snap) for palette locking, nearest-neighbor upscaling, sheet packing, and engine metadata. `pixel-snap` is included as an npm dependency.
 
 ## Quick start
-
-> Until the npm release is live, run the examples below with `npx github:PIXLORA-IO/vfx-forge` instead of `npx vfx-forge` (or install it globally from GitHub as shown above).
 
 Bake the default 8-frame explosion in one command:
 
@@ -91,6 +85,11 @@ npx vfx-forge storm-chain --strikes 3 -o ./out
 npx vfx-forge gold-trail --direction vertical --palette sweetie16
 npx vfx-forge fire-rain --palette pico8
 npx vfx-forge fire-shield --size 48 --pngs
+
+# Post-processing: outline, mirror, custom ramps, and animated GIF previews
+npx vfx-forge explosion --outline "#1a0d1f" --gif
+npx vfx-forge fireball --facing left --flip-x --ramp "#ffffff,#ffea80,#ff5c1a,#3a1010"
+npx vfx-forge slash --flip-y --palette pico8 --gif --pngs
 
 # Several effects at once -> ./vfx-out/<effect>-<seed>/
 npx vfx-forge explosion hit-flash debris -o ./vfx-out --palette pico8
@@ -243,13 +242,15 @@ Themed renderer notes:
 
 - **335 built-in effects** — 15 classic combat & impact effects (`explosion`, `hit-flash`, `shockwave`, `slash`, `lightning`, `debris`, `muzzle-flash`, `beam`, `flame`, `spark-burst`, `smoke-puff`, `heal`, `fireball`, `firewall`, `flame-breath`) plus 320 themed effects from 16 themes × 20 forms, each a pure procedural pixel-art renderer.
 - **Deterministic and seeded** — the same seed and options always produce byte-identical frames; change the seed to get a new variant.
-- **One-pass pipeline** — option validation, seeded rendering, palette locking, integer upscaling, sheet packing, engine metadata, and manifest in a single offline call.
-- **Palette lock** — built-in palettes (`pico8`, `gameboy`, `endesga32`, `sweetie16`), custom `.hex`/`.gpl` files, inline palettes, or one shared Median-Cut palette for the whole animation (`--colors <n>`), with Euclidean or perceptual distance.
-- **Canonical ramps** — every effect draws with fixed hot-to-cool color ramps, one per theme (`FIRE_RAMP`, `ICE_RAMP`, `ARCANE_RAMP`, …; `THEME_RAMPS` maps theme names to ramps); with no palette lock the output keeps those canonical colors.
+- **One-pass pipeline** — option validation, seeded rendering, post-processing, palette locking, integer upscaling, sheet packing, engine metadata, and manifest in a single offline call.
+- **Post-processing** — `outline` (`--outline <hex>`) adds a 1 px, 4-connected outline around solid pixels before packing; `flipX` / `flipY` (`--flip-x` / `--flip-y`) mirror every frame horizontally or vertically; `ramp` (`--ramp <colors>`) redraws effects with your own hot-to-cool colors. All three work for every effect, including custom renderers, and are recorded in the manifest.
+- **Palette lock** — 10 built-in palettes (`pico8`, `gameboy`, `endesga32`, `sweetie16`, `cga`, `c64`, `zxspectrum`, `slso8`, `nyx8`, `steam-lords`), custom `.hex`/`.gpl`/`.pal` files, inline palettes, or one shared Median-Cut palette for the whole animation (`--colors <n>`), with Euclidean or perceptual distance.
+- **Canonical ramps** — every effect draws with fixed hot-to-cool color ramps, one per theme (`FIRE_RAMP`, `ICE_RAMP`, `ARCANE_RAMP`, …; `THEME_RAMPS` maps theme names to ramps); with no palette lock the output keeps those canonical colors, and `ramp` replaces the effect's primary ramp with 2–64 custom hex colors.
 - **Per-effect parameters** — `direction` for `slash`, `beam`, `trail`, and their themed variants; `facing` for `muzzle-flash`, `fireball`, and `flame-breath`; `shape` for `shockwave` and themed `wave`; `strikes` for `lightning` and themed `chain`. Every option is validated up front, including per-effect options that the selected effect does not use.
 - **Custom effects** — `defineEffect` + `generateCustomEffect` run your own deterministic `render(ctx)` through the same palette lock, upscale, packing, metadata, and manifest pipeline as the built-in effects; authoring helpers (`frameTime`, `dither`, RNG, math, drawing, ramps) are exported.
 - **Engine-ready packing** — uniform grid packing with `--columns`, `--padding`, per-frame durations from `--fps`, frame names `<effect>_<index>`, and Phaser, Godot, Aseprite, or Unity metadata branded with `vfx-forge`.
 - **Per-frame PNGs** — `--pngs` writes every final frame to `frames/<name>.png`.
+- **Animated GIF preview** — `--gif` also writes `preview.gif`, a looping GIF89a animation at the effect's `fps` with transparency and disposal handling, encoded in pure JavaScript by `encodeGif` (zero native dependencies).
 - **Manifest and JSON summary** — `manifest.json` records the generator, effect, resolved settings, palette, sheet layout, timing, and per-frame opaque pixel counts; `--json` prints a pure JSON summary with absolute paths.
 - **Batch generation** — pass several effects at once into one output root (`<dir>/<effect>-<seed>/` with shared flags).
 - **Scriptable** — stable exit codes, `--json` output, and a programmatic `runCli`.
@@ -258,21 +259,22 @@ Themed renderer notes:
 ## How it works
 
 ```text
-options ─▶ validate ─▶ seeded render (canonical ramps) ─▶ palette lock ─▶ upscale ─▶ pack + metadata ─▶ manifest
+options ─▶ validate ─▶ seeded render (canonical or custom ramps) ─▶ post-process (outline, flips) ─▶ palette lock ─▶ upscale ─▶ pack + metadata ─▶ manifest
 ```
 
 ### Pipeline order
 
 `generateEffect` runs these stages in order:
 
-1. **Resolve and validate every option** — `resolveEffectOptions` checks all fields (including per-effect options unused by the selected effect) and resolves palette sources up front: built-in names, `.hex`/`.gpl` files, and inline palettes are loaded through `loadPalette` before any pixels are rendered.
-2. **Render raw frames** — the effect renderer draws `frames` square canvases of `size × size` pixels using the canonical ramps (see [Effect catalog](#effect-catalog)).
-3. **Palette lock** — with `palette`, every frame is quantized (`quantizeImage`) to the resolved palette; with `colors`, all frames are stacked into one image, a single Median-Cut palette (named `median-cut`) is built from the opaque pixels of the whole animation, and every frame is quantized to it. Without either, canonical ramp colors are kept.
-4. **Upscale** — `scale > 1` applies `upscaleNearest` after palette locking, so upscaled pixels stay crisp and palette-locked.
-5. **Pack and metadata** — each frame's duration is `frameDurationMs = max(1, round(1000 / fps))`. `packSheet` folds frames into uniform cells (top-left inside each cell, frames in order, `padding` as a transparent gap between cells, `columns` defaulting to `ceil(sqrt(frames))`, names `<effect>_<index>` zero-padded to the width of the last index). `buildMetadata` renders the chosen format, and its `meta` block is stamped with `app: "vfx-forge"` and `version`.
-6. **Manifest and info** — per-frame opaque pixel counts (`countOpaque`), `peakFrame` (the first frame with the most opaque pixels), unique visible sheet colors (`countColors`), total `durationMs = frameDurationMs × count`, the resolved settings, and the full palette color list.
+1. **Resolve and validate every option** — `resolveEffectOptions` checks all fields (including per-effect options unused by the selected effect) and resolves sources up front: palette sources (built-in names, `.hex`/`.gpl`/`.pal` files, and inline palettes) are loaded through `loadPalette`, the optional `outline` color is parsed, and the optional `ramp` is parsed into a frozen RGBA list, all before any pixels are rendered.
+2. **Render raw frames** — the effect renderer draws `frames` square canvases of `size × size` pixels using the canonical ramps — built-in renderers swap in the custom `ramp` resampled to their ramp length when one is set (see [Effect catalog](#effect-catalog)), and custom renderers receive the parsed `ramp` as `ctx.ramp`.
+3. **Post-process** — with `outline`, `addOutline(frame, outline, 4, false)` from `pixel-snap` paints the 4-connected neighbors of solid pixels (alpha `>= 128`) in the outline color (alpha `255`) without expanding the canvas; `flipX` mirrors each frame with `flipHorizontal`, then `flipY` mirrors it with `flipVertical`. The order is always outline → `flipX` → `flipY`, built-in and custom renderers alike, before palette locking so the outline color is quantized with everything else.
+4. **Palette lock** — with `palette`, every frame is quantized (`quantizeImage`) to the resolved palette; with `colors`, all frames are stacked into one image, a single Median-Cut palette (named `median-cut`) is built from the opaque pixels of the whole animation, and every frame is quantized to it. Without either, the rendered (or custom-ramp) colors are kept.
+5. **Upscale** — `scale > 1` applies `upscaleNearest` after palette locking, so upscaled pixels stay crisp and palette-locked.
+6. **Pack and metadata** — each frame's duration is `frameDurationMs = max(1, round(1000 / fps))`. `packSheet` folds frames into uniform cells (top-left inside each cell, frames in order, `padding` as a transparent gap between cells, `columns` defaulting to `ceil(sqrt(frames))`, names `<effect>_<index>` zero-padded to the width of the last index). `buildMetadata` renders the chosen format, and its `meta` block is stamped with `app: "vfx-forge"` and `version`.
+7. **Manifest and info** — per-frame opaque pixel counts (`countOpaque`), `peakFrame` (the first frame with the most opaque pixels), unique visible sheet colors (`countColors`), total `durationMs = frameDurationMs × count`, the resolved settings, and the full palette color list.
 
-`generateEffect` returns the final `frames`, the packed `sheet`, `metadata`, `manifest`, and `info` diagnostics without touching the filesystem. `renderEffect` stops after step 2 and returns the raw canonical-color frames. `generateCustomEffect` runs the same stages for a custom `defineEffect` renderer: your `render(ctx)` supplies step 2 and the rest is shared with built-in effects (see [Custom effects](#custom-effects)).
+`generateEffect` returns the final `frames`, the packed `sheet`, `metadata`, `manifest`, and `info` diagnostics without touching the filesystem. `renderEffect` stops after step 3 and returns those frames without palette locking, upscaling, or packing (render-stage post-processing — custom ramp, outline, and flips — is included). `generateCustomEffect` runs the same stages for a custom `defineEffect` renderer: your `render(ctx)` supplies step 2 and the rest is shared with built-in effects (see [Custom effects](#custom-effects)).
 
 ### Canonical ramps
 
@@ -301,6 +303,16 @@ Effects render with these fixed ramps before any palette lock. All are exported 
 
 `THEME_RAMPS` maps each theme name to its ramp (`fire` → `FIRE_RAMP`, `storm` → `ENERGY_RAMP`, `nature` → `HEAL_RAMP`, `earth` → `ROCK_RAMP`, and the dedicated ramp for every other theme).
 
+#### Custom ramps (`ramp` / `--ramp`)
+
+Pass `ramp` (CLI: `--ramp "#ffffff,#ffea80,#ff5c1a,#3a1010"`) to replace the effect's primary ramp with your own hot-to-cool colors:
+
+- **Format** — 2 to 64 hex colors, either as a comma-separated string (CLI and API) or a string array (API). Each entry uses `pixel-snap`'s hex syntax: 3, 4, 6, or 8 hexadecimal digits, with or without a leading `#`; alpha digits are ignored and every ramp stop is opaque (`a: 255`). Colors are normalized to lowercase `#rrggbb` in `manifest.settings.ramp`.
+- **Resampling** — for built-in effects the custom ramp is resampled to the effect's canonical ramp length with nearest-index sampling (`resampleRamp(custom, base.length)`; `resolveRamp(custom, base)` does both), so a 4-color ramp can drive a 6-tier effect and a 6-color ramp can drive a 4-tier one.
+- **Coverage** — all 15 classic renderers use the custom ramp as their primary ramp, and all 320 themed effects draw only from it. `explosion`'s outer smoke shell (`SMOKE_RAMP`) and `debris` rock chunks (`ROCK_RAMP` tones 1 and 2) keep their fixed colors; `debris` embers follow the custom ramp.
+- **Custom renderers** — `ctx.ramp` holds the parsed, frozen `readonly RGBA[]` ramp (or `undefined` when `ramp` is not set); see [Custom effects](#custom-effects).
+- **Validation** — fewer than 2 or more than 64 colors throws a `RangeError`, and a non-hex entry throws an `Error` naming the color (`ramp color 2 must be a hex color like #ff004d (received "zzz").`). `parseRampColors`, `resampleRamp`, and `resolveRamp` are exported for tooling.
+
 ### Palette lock
 
 | Name | Aliases | Colors | Credit |
@@ -309,9 +321,15 @@ Effects render with these fixed ramps before any palette lock. All are exported 
 | `gameboy` | `game-boy`, `gameboy-dmg`, `gb`, `dmg` | 4 | Classic Game Boy (DMG) green palette |
 | `endesga32` | `endesga-32`, `edg32` | 32 | Endesga 32 by Endesga |
 | `sweetie16` | `sweetie-16` | 16 | Sweetie 16 by GrafxKid |
+| `cga` | — | 4 | IBM CGA mode 4 hardware palette |
+| `c64` | `commodore64`, `commodore-64` | 16 | Commodore 64 hardware palette |
+| `zxspectrum` | `zx-spectrum`, `spectrum`, `zx` | 15 | ZX Spectrum by Polyducks |
+| `slso8` | `slso-8` | 8 | SLSO8 by Luis Miguel Maldonado |
+| `nyx8` | `nyx-8` | 8 | NYX8 by Javier Guerrero |
+| `steam-lords` | `steamlords` | 16 | Steam Lords by Slynyrd |
 
-- Built-in names are matched case-insensitively. Palette values are included for convenience; check each palette's license/terms for your use case.
-- **Custom files:** `.hex` (Lospec-style, one hex color per line, `#`-prefixed lines with non-hex text are comments) and `.gpl` (GIMP palette, `GIMP Palette` header required, `Name:` sets the palette name). The format is auto-detected from the content. The palette name for `.hex` files is the file's basename. In the CLI, relative palette paths are resolved against the current directory when the file exists.
+- Built-in names are matched case-insensitively (spaces and underscores are treated as hyphens). Palette values are included for convenience; check each palette's license/terms for your use case.
+- **Custom files:** `.hex` (Lospec-style, one hex color per line, `#`-prefixed lines with non-hex text are comments), `.gpl` (GIMP palette, `GIMP Palette` header required, `Name:` sets the palette name), and `.pal` (JASC-PAL text: `JASC-PAL` and version headers, a color count, then `R G B` lines). The format is auto-detected from the content. The palette name for `.hex` and `.pal` files is the file's basename. In the CLI, relative palette paths are resolved against the current directory when the file exists.
 - **Shared Median-Cut palette:** `--colors <n>` (1–65536) builds one palette from the opaque pixels of all raw frames of the effect, so the whole animation shares the same colors. The palette is named `median-cut`.
 - **Mapping metric:** `euclidean` (default, plain RGB distance) or `perceptual` (redmean-weighted RGB distance); ties keep the first palette entry, so results are stable. Transparent pixels stay transparent.
 - **Ordering:** palette mapping runs before upscaling and packing, so `info.colors` counts the unique visible colors actually on the final sheet, and the manifest's `palette` holds the full resolved color list as `#rrggbb` strings.
@@ -343,7 +361,7 @@ Example Godot metadata from `vfx-forge explosion --seed 7 --palette pico8 --scal
     { "index": 1, "name": "explosion_1", "region": { "x": 64, "y": 0, "width": 64, "height": 64 }, "duration": 0.083 }
   ],
   "animations": [{ "name": "default", "frames": [0, 1, 2, 3, 4, 5, 6, 7], "loop": true }],
-  "meta": { "app": "vfx-forge", "version": "1.2.0" }
+  "meta": { "app": "vfx-forge", "version": "1.3.0" }
 }
 ```
 
@@ -392,7 +410,7 @@ wind-shield     default  6 frames  Wind shield: protective dome barrier that shi
 | `--size <n>` | `32` | Square canvas edge in pixels (`8`–`128`). |
 | `--frames <n>` | per effect | Number of animation frames (`1`–`64`). |
 | `--fps <n>` | `12` | Frame rate used for frame durations, `1000 / fps` ms (rounded, minimum `1`). |
-| `-p, --palette <name\|path>` | — | Lock colors to a built-in palette name or a `.hex`/`.gpl` palette file. Mutually exclusive with `--colors`. |
+| `-p, --palette <name\|path>` | — | Lock colors to a built-in palette name or a `.hex`/`.gpl`/`.pal` palette file. Mutually exclusive with `--colors`. |
 | `-c, --colors <n>` | — | Quantize all frames to one shared Median-Cut palette of N colors (`1`–`65536`). Mutually exclusive with `--palette`. |
 | `--metric <metric>` | `euclidean` | Palette distance metric: `euclidean` or `perceptual`. |
 | `-s, --scale <n>` | `1` | Integer nearest-neighbor upscale (`>= 1`) applied after palette locking. |
@@ -403,6 +421,11 @@ wind-shield     default  6 frames  Wind shield: protective dome barrier that shi
 | `--facing <facing>` | `right` | `muzzle-flash`, `fireball`, and `flame-breath` only: `right`, `left`, `up`, or `down`. |
 | `--shape <shape>` | `ring` | `shockwave` and themed `wave`: `ring` or `ground`. |
 | `--strikes <n>` | `1` | `lightning` and themed `chain`: parallel bolts per frame (`1`–`4`). |
+| `--outline <hex>` | — | Add a 1 px, 4-connected outline around solid pixels before palette locking (e.g. `"#1a0d1f"`). Applies to every effect. |
+| `--flip-x` | off | Mirror every frame horizontally (applies to every effect). |
+| `--flip-y` | off | Mirror every frame vertically (applies to every effect). |
+| `--ramp <colors>` | — | Custom hot-to-cool ramp of 2–64 comma-separated hex colors (e.g. `"#ffffff,#ffea80,#ff5c1a,#3a1010"`), replacing the effect's primary ramp. |
+| `--gif` | off | Also write `preview.gif`, an animated GIF89a preview at the effect's `fps`. |
 | `--pngs` | off | Also write each final frame to `frames/<name>.png`. |
 | `--json` | off | Print a machine-readable JSON summary to stdout instead of human-readable log lines. |
 | `-V, --version` | — | Print the version number. |
@@ -429,6 +452,7 @@ wind-shield     default  6 frames  Wind shield: protective dome barrier that shi
 - `sheet.json` — engine metadata in the selected `--format` (`imageName` is always `sheet.png`).
 - `manifest.json` — generator, effect, resolved settings, palette, sheet layout, timing, and frames.
 - `frames/<name>.png` — one PNG per final frame, with `--pngs`.
+- `preview.gif` — an animated GIF89a preview at the effect's `fps`, with `--gif`.
 
 Existing files in the target directory are overwritten.
 
@@ -450,7 +474,7 @@ Wrote out\sheet.json (godot metadata)
 Wrote out\manifest.json
 ```
 
-With `--pngs`, one more line is logged: `Wrote out\frames\ (8 frames)` (the path separator follows the platform).
+With `--pngs`, one more line is logged: `Wrote out\frames\ (8 frames)` (the path separator follows the platform). With `--gif`, one more line is logged after it (or after `manifest.json` when `--pngs` is off): `Wrote out\preview.gif`.
 
 **Exit codes and errors**
 
@@ -464,8 +488,10 @@ Examples of error messages:
 vfx-forge: error: Specify at least one effect to generate, or use --list to see every effect.
 vfx-forge: error: Unknown effect "nuke". Expected one of 335 built-in effects; use --list or listEffects() to list them.
 vfx-forge: error: Invalid --size "4": expected an integer between 8 and 128.
+vfx-forge: error: Invalid --outline "nope": expected a hex color like #1a0d1f.
+vfx-forge: error: Invalid --ramp "#ffffff": ramp must contain at least 2 colors (received 1).
 vfx-forge: error: columns (9) cannot exceed the number of frames (8).
-vfx-forge: error: Unknown palette "missing.hex". Use a built-in palette (pico8, gameboy, endesga32, sweetie16) or a path to an existing .hex or .gpl file.
+vfx-forge: error: Unknown palette "missing.hex". Use a built-in palette (pico8, gameboy, endesga32, sweetie16, cga, c64, zxspectrum, slso8, nyx8, steam-lords) or a path to an existing .hex, .gpl, or .pal file.
 vfx-forge: error: An output directory is required when generating multiple effects (use -o <dir>).
 vfx-forge: error: Output must be a directory (received "sheet.png").
 vfx-forge: error: Output path "explosion-1" exists and is not a directory.
@@ -477,7 +503,7 @@ vfx-forge: error: Output path "explosion-1" exists and is not a directory.
 
 ```json
 {
-  "generator": { "name": "vfx-forge", "version": "1.2.0" },
+  "generator": { "name": "vfx-forge", "version": "1.3.0" },
   "effect": "explosion",
   "settings": {
     "seed": 1,
@@ -494,7 +520,11 @@ vfx-forge: error: Output path "explosion-1" exists and is not a directory.
     "direction": "horizontal",
     "facing": "right",
     "shape": "ring",
-    "strikes": 1
+    "strikes": 1,
+    "outline": null,
+    "flipX": false,
+    "flipY": false,
+    "ramp": null
   },
   "palette": null,
   "sheet": {
@@ -524,7 +554,8 @@ vfx-forge: error: Output path "explosion-1" exists and is not a directory.
 ```
 
 - `settings` echoes the fully resolved options (`frames` is always the resolved count, `columns` the resolved grid width, and unused per-effect options keep their defaults).
-- `settings.palette` is the resolved palette name — for example `"pico8"`, a `.hex` basename, a `.gpl` `Name:`, `"median-cut"`, or an inline palette's `name` — or `null`; the full color list lives in `palette`.
+- `settings.outline` is the normalized lowercase `#rrggbb` outline color or `null`; `settings.flipX` and `settings.flipY` record the mirrors; `settings.ramp` is the normalized custom ramp as a lowercase `#rrggbb` string array, or `null` when the effect's canonical ramp is used.
+- `settings.palette` is the resolved palette name — for example `"pico8"`, a `.hex`/`.pal` basename, a `.gpl` `Name:`, `"median-cut"`, or an inline palette's `name` — or `null`; the full color list lives in `palette`.
 - `palette` is `{ "name", "colors": ["#rrggbb", ...] }` when a palette lock is active, otherwise `null`.
 - `sheet` holds the packed sheet geometry: total size, grid shape, and uniform cell size in pixels.
 - `metadata` records the engine metadata filename and format.
@@ -547,9 +578,11 @@ With `--json`, stdout contains only JSON. Example from `vfx-forge lightning --se
       "metadata": "C:\\Users\\you\\lightning-out\\sheet.json",
       "manifest": "C:\\Users\\you\\lightning-out\\manifest.json",
       "framesDir": null,
+      "preview": null,
       "settings": {
         "seed": 6, "size": 32, "frames": 4, "fps": 12, "palette": null, "colors": null, "metric": "euclidean",
-        "scale": 1, "columns": 2, "padding": 0, "format": "phaser", "direction": "horizontal", "facing": "right", "shape": "ring", "strikes": 3
+        "scale": 1, "columns": 2, "padding": 0, "format": "phaser", "direction": "horizontal", "facing": "right", "shape": "ring", "strikes": 3,
+        "outline": null, "flipX": false, "flipY": false, "ramp": null
       },
       "palette": null,
       "layout": { "width": 64, "height": 64, "columns": 2, "rows": 2, "cellWidth": 32, "cellHeight": 32 },
@@ -569,7 +602,7 @@ With `--json`, stdout contains only JSON. Example from `vfx-forge lightning --se
 }
 ```
 
-All paths in a summary are absolute (`framesDir` is `null` without `--pngs`; each frame's `file` is `null` or the absolute path of its PNG). `layout` mirrors the manifest's `sheet` geometry, `colors` is the unique visible color count on the sheet, and `peakFrame` is the index of the frame with the most opaque pixels. The example is compacted in places for readability; real output is pretty-printed with 2-space indentation.
+All paths in a summary are absolute (`framesDir` is `null` without `--pngs`, `preview` is `null` without `--gif`, and each frame's `file` is `null` or the absolute path of its PNG). `layout` mirrors the manifest's `sheet` geometry, `colors` is the unique visible color count on the sheet, and `peakFrame` is the index of the frame with the most opaque pixels. The example is compacted in places for readability; real output is pretty-printed with 2-space indentation.
 
 `--list --json` prints the catalog instead:
 
@@ -602,19 +635,19 @@ import { generateEffect, writeEffectOutput } from 'vfx-forge';
 const result = generateEffect('explosion', {
   seed: 7,            // same seed + options = identical pixels
   size: 32,           // 8-128 px square canvas
-  palette: 'pico8',   // built-in name, .hex/.gpl path, or inline Palette; or use colors: 9
+  palette: 'pico8',   // built-in name, .hex/.gpl/.pal path, or inline Palette; or use colors: 9
   scale: 2,           // integer nearest-neighbor upscale after palette locking
   padding: 2,         // transparent gap between packed cells
   fps: 10,            // 100 ms frame durations
   format: 'godot',    // phaser | godot | aseprite | unity
 });
 
-// Writes sheet.png, sheet.json, manifest.json, and (optionally) frames/<name>.png
-const written = writeEffectOutput(result, 'out', { pngs: true });
+// Writes sheet.png, sheet.json, manifest.json, and (optionally) frames/<name>.png + preview.gif
+const written = writeEffectOutput(result, 'out', { pngs: true, gif: true });
 
 console.log(result.info.sheetWidth, result.info.sheetHeight, result.info.colors, result.info.peakFrame);
 console.log(result.manifest.frames.map((frame) => `${frame.name}: ${frame.opaquePixels}`));
-console.log(written.sheet, written.framesDir);
+console.log(written.sheet, written.framesDir, written.preview);
 ```
 
 `generateEffect` returns the final `frames` (rendered, palette-locked, and upscaled), the packed `sheet`, engine `metadata`, `manifest` (generator, effect, settings, palette, sheet geometry, timing, and frames), and `info` diagnostics (`width`, `height`, `sheetWidth`, `sheetHeight`, `columns`, `rows`, `count`, `frameDurationMs`, `durationMs`, `colors`, `peakFrame`, `opaquePixels`). Nothing is mutated or shared between calls.
@@ -642,6 +675,61 @@ console.log(frames.length, frames[0]?.width, frames[0]?.height);
 const { frames: finalFrames } = generateEffect('debris', { seed: 4, size: 16, frames: 6 });
 console.log(finalFrames.length === frames.length);
 ```
+
+`renderEffect` and `renderCustomEffect` apply render-stage post-processing (custom `ramp`, `outline`, `flipX`, `flipY`) and stop there: no palette lock, upscaling, or packing.
+
+### Post-processing and custom ramps
+
+`outline`, `flipX`, `flipY`, and `ramp` run on every effect — built-in and custom — before palette locking, so the outline color is quantized and upscaled with the rest of the art.
+
+```ts
+import { FIRE_RAMP, generateEffect, parseRampColors, resampleRamp, renderEffect } from 'vfx-forge';
+
+const result = generateEffect('fireball', {
+  facing: 'left',
+  outline: '#1a0d1f',                        // 1 px, 4-connected outline around solid pixels
+  flipX: true,                               // mirror every frame horizontally
+  flipY: false,                              // mirror every frame vertically
+  ramp: '#ffffff,#ffea80,#ff5c1a,#3a1010',   // custom hot-to-cool ramp (2-64 hex colors)
+});
+
+console.log(result.manifest.settings.outline); // '#1a0d1f'
+console.log(result.manifest.settings.ramp);    // ['#ffffff', '#ffea80', '#ff5c1a', '#3a1010']
+
+// Ramps can also be passed as arrays, and the ramp helpers are exported for tooling.
+const stops = parseRampColors(['#ffffff', '#ffea80', '#ff5c1a', '#3a1010']); // RGBA[], every alpha 255
+const sixStops = resampleRamp(stops, 6);       // nearest-index resample to 6 stops
+console.log(sixStops.length, FIRE_RAMP.length); // 6 6
+
+const raw = renderEffect('explosion', { ramp: stops, outline: '#1a0d1f' }); // post-processed, no palette lock
+console.log(raw.length);
+```
+
+- `outline` accepts `pixel-snap`'s hex color syntax (3, 4, 6, or 8 hex digits, optional `#`; alpha is ignored) and is normalized to lowercase `#rrggbb` in `manifest.settings.outline`.
+- The post-processing order is always outline → `flipX` → `flipY`. Flips are applied after the outline, then palette locking runs on the result.
+- For built-in effects, `ramp` replaces the primary ramp, resampled to the effect's ramp length with nearest-index sampling (`resolveRamp(custom, base)` returns `resampleRamp(custom, base.length)` when a custom ramp is set). Custom renderers receive the parsed stops unchanged as `ctx.ramp`.
+- `flipHorizontal(image)` and `flipVertical(image)` are exported standalone helpers: each returns a new mirrored `PixelGrid` and never mutates its input.
+
+### Animated GIF preview
+
+```ts
+import { encodeGif, generateEffect, writeEffectOutput } from 'vfx-forge';
+
+const result = generateEffect('explosion', { seed: 7, fps: 10, palette: 'pico8', scale: 2 });
+
+// Write preview.gif next to sheet.png (and frames/<name>.png with pngs: true).
+const written = writeEffectOutput(result, 'out', { gif: true });
+console.log(written.preview); // '...\\out\\preview.gif'
+
+// Or encode frames yourself; writeEffectOutput passes the effect's fps.
+const gif = encodeGif(result.frames, { fps: 10, loop: 0, alphaThreshold: 128 });
+console.log(gif instanceof Uint8Array, gif.length > 0);
+```
+
+- `encodeGif(frames, options?)` is a pure-JavaScript GIF89a encoder with zero native dependencies; identical input always produces identical bytes.
+- `fps` (default `12`) sets the frame delay to `clamp(round(100 / fps), 1, 65535)` centiseconds, matching the effect's frame durations. `loop` (default `0`, loop forever) is written as a `NETSCAPE2.0` application extension only when the animation has two or more frames. `alphaThreshold` (default `128`, integer `0`–`255`) is the alpha cutoff below which pixels become transparent.
+- Colors are stored exactly when the animation uses at most 255 opaque colors plus transparency (256 without); otherwise all frames are quantized to one shared Median-Cut palette built from the opaque pixels.
+- When any pixel in the animation is transparent, every frame uses disposal method `2` (restore to background) so transparent areas never smear; fully opaque animations use disposal method `1` (do not dispose). Invalid frames or options throw `TypeError`/`RangeError`/`Error`.
 
 ### Custom effects
 
@@ -685,14 +773,15 @@ const emberRise = defineEffect({
 
 // Same options and stages as built-in effects: palette lock, upscale, packing, metadata, manifest.
 const result = generateCustomEffect(emberRise, { seed: 7, palette: 'pico8', scale: 2 });
-writeEffectOutput(result, 'ember-rise-out', { pngs: true }); // frames/ember-rise_0.png …
+writeEffectOutput(result, 'ember-rise-out', { pngs: true, gif: true }); // frames/ember-rise_0.png …, preview.gif
 ```
 
-- `ctx` carries the resolved `size`, `frames`, and `seed`, plus the shared per-effect parameters (`direction`, `facing`, `shape`, `strikes`) so one definition can react to them.
+- `ctx` carries the resolved `size`, `frames`, and `seed`, the shared per-effect parameters (`direction`, `facing`, `shape`, `strikes`), and the parsed custom ramp as `ctx.ramp` (`readonly RGBA[]`, frozen, or `undefined` when `ramp` is not set) so one definition can react to them.
 - Renderer output is validated: the renderer must return an array of exactly `ctx.frames` frames, each a `ctx.size` × `ctx.size` `PixelGrid` (`createCanvas`) with a `Uint8ClampedArray` of `size × size × 4` bytes. Invalid output throws a `TypeError` or `RangeError` naming the offending frame.
 - The name must be a lowercase slug (`a-z`, `0-9`, single hyphens, at most 48 characters). It prefixes frame names (`<name>_<index>`) and is recorded in the manifest, metadata, and diagnostics.
 - `defineEffect` validates and freezes the definition. Plain objects are accepted too; they are validated on every `renderCustomEffect` / `generateCustomEffect` call.
-- `renderCustomEffect(definition, options?)` is the custom counterpart of `renderEffect`: it returns raw canonical-color frames before palette locking or scaling.
+- Render-stage post-processing applies to your renderer's output exactly as it does to built-in effects: `outline`, `flipX`, and `flipY` are applied (in that order) before palette locking, upscaling, and packing.
+- `renderCustomEffect(definition, options?)` is the custom counterpart of `renderEffect`: it returns raw frames (post-processing applied) before palette locking or scaling.
 - Authoring helpers are exported: `createRng`, `hash2`, `mixSeed`, `frameTime`, `dither`, `clamp`, `lerp`, `smoothstep`, `easeOutCubic`, the drawing helpers, and the canonical ramps — build from the ramps so palette locks behave like the built-in effects.
 - Custom effects are library-only for now: the CLI generates the built-in catalog. To propose a new built-in effect, open a "New effect request" issue.
 
@@ -704,7 +793,7 @@ import { generateEffect } from 'vfx-forge';
 // Built-in palette (case-insensitive; aliases such as "pico-8" or "edg32" work)
 generateEffect('explosion', { palette: 'pico8' });
 
-// Custom palette file (.hex or .gpl; format is auto-detected from content)
+// Custom palette file (.hex, .gpl, or .pal; format is auto-detected from content)
 generateEffect('explosion', { palette: './palettes/ember.gpl', metric: 'perceptual' });
 
 // Inline palette
@@ -784,7 +873,7 @@ generateEffect('storm-chain', { strikes: 3, size: 48 });
 | `size` | `32` | Square canvas edge in pixels, integer `8`–`128`. |
 | `frames` | per effect | Number of animation frames, integer `1`–`64`. Defaults: `explosion` 8, `hit-flash` 4, `shockwave` 6, `slash` 6, `lightning` 4, `debris` 6, `muzzle-flash` 5, `beam` 5, `flame` 8, `spark-burst` 6, `smoke-puff` 7, `heal` 7, `fireball` 6, `firewall` 7, `flame-breath` 7. Themed forms: `burst` 6, `nova` 6, `wave` 6, `beam` 5, `slash` 6, `shards` 6, `pillar` 7, `geyser` 7, `orb` 6, `cloud` 7, `vortex` 7, `rune` 7, `motes` 7, `flare` 4, `chain` 4, `trail` 5, `cyclone` 7, `shatter` 6, `rain` 7, `shield` 6. Custom effects use their definition's `defaultFrames`, or `8`. |
 | `fps` | `12` | Frame rate used for frame durations (`1000 / fps` ms, rounded, minimum `1`). Any finite number `> 0`; fractional values are allowed. |
-| `palette` | — | Built-in palette name, `.hex`/`.gpl` path, or inline `Palette`. Mutually exclusive with `colors`. |
+| `palette` | — | Built-in palette name (10 palettes), `.hex`/`.gpl`/`.pal` path, or inline `Palette`. Mutually exclusive with `colors`. |
 | `colors` | — | Build one shared Median-Cut palette of `1`–`65536` colors from all frames of the effect; its name is `median-cut`. Mutually exclusive with `palette`. |
 | `metric` | `euclidean` | Palette distance metric: `euclidean` or `perceptual` (redmean-weighted RGB). |
 | `scale` | `1` | Integer nearest-neighbor upscale (`>= 1`) applied after palette locking. |
@@ -795,8 +884,12 @@ generateEffect('storm-chain', { strikes: 3, size: 48 });
 | `facing` | `right` | `muzzle-flash`, `fireball`, and `flame-breath` only: `right`, `left`, `up`, or `down`. Also passed to custom renderers. |
 | `shape` | `ring` | `shockwave` and themed `wave` only: `ring` or `ground`. Also passed to custom renderers. |
 | `strikes` | `1` | `lightning` and themed `chain` only: number of parallel bolts, integer `1`–`4`. Also passed to custom renderers. |
+| `outline` | — | Hex color for a 1 px, 4-connected outline drawn around solid pixels (alpha `>= 128`) before palette locking. Normalized to lowercase `#rrggbb` in settings. Applies to all effects. |
+| `flipX` | `false` | Mirror every frame horizontally after outlining and before palette locking. Applies to all effects, including custom renderers. |
+| `flipY` | `false` | Mirror every frame vertically after outlining and before palette locking. Applies to all effects, including custom renderers. |
+| `ramp` | — | Custom hot-to-cool ramp of `2`–`64` hex colors, as a comma-separated string or string array. Replaces the effect's primary ramp (resampled to its stop count) and is passed to custom renderers as `ctx.ramp`. |
 
-Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOptions` before any pixels are rendered — including per-effect options the chosen effect does not use (for example `{ strikes: 9 }` on `explosion` throws) and palette sources (palette files and inline palettes are loaded during validation). Pass only one of `palette` or `colors`; providing both throws `Specify either "colors" or "palette", not both.` Custom effects are validated with the same rules by `renderCustomEffect` and `generateCustomEffect`.
+Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOptions` before any pixels are rendered — including per-effect options the chosen effect does not use (for example `{ strikes: 9 }` on `explosion` throws), an invalid `outline` color, a malformed `ramp`, and palette sources (palette files and inline palettes are loaded during validation). Pass only one of `palette` or `colors`; providing both throws `Specify either "colors" or "palette", not both.` Custom effects are validated with the same rules by `renderCustomEffect` and `generateCustomEffect`.
 
 ## API reference
 
@@ -804,9 +897,9 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 
 | Export | Description |
 | --- | --- |
-| `generateEffect(effect, options?)` | Full pipeline: validate → render → palette lock → upscale → pack → metadata + manifest. Returns `GeneratedEffect`. |
-| `renderEffect(effect, options?)` | Validates options, then returns the raw canonical-color `PixelGrid[]` frames (no palette lock, scaling, or packing). |
-| `writeEffectOutput(effect, outputDir, options?)` | Writes `sheet.png`, `sheet.json`, `manifest.json`, and optional `frames/<name>.png` (`{ pngs: true }`). Returns `WrittenEffect` with absolute paths. |
+| `generateEffect(effect, options?)` | Full pipeline: validate → render → post-process → palette lock → upscale → pack → metadata + manifest. Returns `GeneratedEffect`. |
+| `renderEffect(effect, options?)` | Validates options, renders, and applies render-stage post-processing (custom ramp, outline, flips); returns the raw `PixelGrid[]` frames (no palette lock, scaling, or packing). |
+| `writeEffectOutput(effect, outputDir, options?)` | Writes `sheet.png`, `sheet.json`, `manifest.json`, optional `frames/<name>.png` (`{ pngs: true }`), and optional `preview.gif` (`{ gif: true }`). Returns `WrittenEffect` with absolute paths (`preview` is `null` without `gif`). |
 | `resolveEffectOptions(effect, options?)` | Validates and normalizes every option into `ResolvedEffectOptions`. |
 | `settingsFromResolved(resolved)` | Converts resolved options into the JSON-friendly `ManifestSettings` block. |
 | `listEffects()` | Returns a copy of the effect catalog (`name`, `summary`, `defaultFrames`, `params`). |
@@ -819,8 +912,8 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 | Export | Description |
 | --- | --- |
 | `defineEffect(definition)` | Validates and freezes a `CustomEffectDefinition` (`name`, optional `defaultFrames`, `render(ctx)`). |
-| `generateCustomEffect(definition, options?)` | Full pipeline for a custom effect: same options and stages as `generateEffect`, returning `GeneratedEffect`. |
-| `renderCustomEffect(definition, options?)` | Validates options, then returns the raw canonical-color `PixelGrid[]` frames (no palette lock, scaling, or packing). |
+| `generateCustomEffect(definition, options?)` | Full pipeline for a custom effect: same options and stages as `generateEffect` (render-stage post-processing included), returning `GeneratedEffect`. |
+| `renderCustomEffect(definition, options?)` | Validates options, renders, and applies render-stage post-processing (custom ramp, outline, flips); returns the raw `PixelGrid[]` frames (no palette lock, scaling, or packing). |
 | `DEFAULT_CUSTOM_FRAMES` | `8` — frame count used when neither the definition nor options specify one. |
 
 ### Effects and options constants
@@ -838,6 +931,7 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 | `SHOCKWAVE_SHAPES` | `['ring', 'ground']`. |
 | `DEFAULT_SEED` / `DEFAULT_SIZE` / `DEFAULT_FPS` | `1` / `32` / `12`. |
 | `MIN_SIZE` / `MAX_SIZE` / `MIN_FRAMES` / `MAX_FRAMES` / `MAX_STRIKES` / `MAX_COLORS` | `8` / `128` / `1` / `64` / `4` / `65536`. |
+| `MIN_RAMP_COLORS` / `MAX_RAMP_COLORS` | `2` / `64`. |
 
 ### RNG
 
@@ -881,23 +975,34 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 | `readPngFile(filePath)` / `writePngFile(filePath, image)` | PNG file helpers re-exported from `pixel-snap` (parent directories are created on write). |
 | `VERSION` | Library version string. |
 
-Result and option shapes are exported as TypeScript types: `BaseEffectName`, `EffectTheme`, `EffectForm`, `ThemedEffectName`, `EffectName`, `SlashDirection`, `FacingDirection`, `ShockwaveShape`, `EffectOptions`, `ResolvedEffectOptions`, `ManifestSettings`, `ManifestPalette`, `EffectDescriptor`, `EffectThemeDescriptor`, `EffectFormDescriptor`, `EffectFrameInfo`, `EffectInfo`, `EffectManifest`, `GeneratedEffect`, `CustomEffectDefinition`, `WriteEffectOptions`, `WrittenEffect`, `Rng`, `Point`, and `RenderContext`, plus re-exported `DistanceMetric`, `MetadataFormat`, `Palette`, `PaletteColor`, `PixelGrid`, `RGB`, `RGBA`, `SpriteFrameRect`, and `SpriteMetadata`.
+### Post-processing, ramps, and GIF
 
-The CLI is also importable for programmatic use: `src/cli.ts` (bundled as `dist/cli.js`) exports `runCli(argv, io?)` (returns the exit code; `io` accepts `writeStdout`, `writeStderr`, and `cwd`) and the summary types (`CliIO`, `FrameOutputSummary`, `EffectOutputSummary`, `GenerateSummary`, `ListSummary`).
+| Export | Description |
+| --- | --- |
+| `encodeGif(frames, options?)` | Pure-JavaScript GIF89a encoder returning a `Uint8Array`. Options: `fps` (default `12`), `loop` (default `0`, forever; the `NETSCAPE2.0` extension is written only for 2+ frames), `alphaThreshold` (default `128`, integer `0`–`255`). Exact palette when the frames use at most 255 opaque colors plus transparency (256 without), otherwise one shared Median-Cut palette; deterministic. |
+| `flipHorizontal(image)` | Returns a new `PixelGrid` mirrored left-to-right (no mutation). |
+| `flipVertical(image)` | Returns a new `PixelGrid` mirrored top-to-bottom (no mutation). |
+| `parseRampColors(input)` | Parses a comma-separated string or string array into `RGBA[]` with alpha `255`; requires `2`–`64` valid hex colors and throws `RangeError`/`TypeError`/`Error` otherwise. |
+| `resampleRamp(ramp, length)` | Nearest-index resampling of a ramp to `length` stops (frozen result); returns the same reference when the lengths already match. |
+| `resolveRamp(custom, base)` | Returns `base` when `custom` is `undefined`, otherwise `resampleRamp(custom, base.length)`. |
+
+Result and option shapes are exported as TypeScript types: `BaseEffectName`, `EffectTheme`, `EffectForm`, `ThemedEffectName`, `EffectName`, `SlashDirection`, `FacingDirection`, `ShockwaveShape`, `EffectOptions`, `ResolvedEffectOptions`, `ManifestSettings`, `ManifestPalette`, `EffectDescriptor`, `EffectThemeDescriptor`, `EffectFormDescriptor`, `EffectFrameInfo`, `EffectInfo`, `EffectManifest`, `GeneratedEffect`, `CustomEffectDefinition`, `WriteEffectOptions`, `WrittenEffect`, `GifEncodeOptions`, `Rng`, `Point`, and `RenderContext`, plus re-exported `DistanceMetric`, `MetadataFormat`, `Palette`, `PaletteColor`, `PixelGrid`, `RGB`, `RGBA`, `SpriteFrameRect`, and `SpriteMetadata`.
+
+The CLI is also importable for programmatic use: `src/cli.ts` (bundled as `dist/cli.js`) exports `runCli(argv, io?)` (returns the exit code; `io` accepts `writeStdout`, `writeStderr`, and `cwd`) and the summary types (`CliIO`, `FrameOutputSummary`, `EffectOutputSummary` — including `preview`, the absolute `preview.gif` path or `null` — `GenerateSummary`, `ListSummary`).
 
 ## Development
 
 ```bash
-npm install        # installs the git-pinned pixel-snap (its prepare script builds dist/)
+npm install        # installs dependencies from npm (commander, pixel-snap ^1.1.0)
 npm run typecheck  # tsc --noEmit (strict)
-npm test           # vitest run (217 tests across 6 suites)
+npm test           # vitest run (272 tests across 8 suites)
 npm run build      # tsup -> dist/ (ESM, CJS, .d.ts, CLI binary)
 npm run dev        # tsup --watch
 ```
 
-- `pixel-snap` is pinned to an exact GitHub commit in `package.json` and ships ESM, CJS, and `.d.ts` after its `prepare` build; installing from a clone therefore needs git and GitHub access.
+- `pixel-snap` is a regular npm dependency (`^1.1.0`) consumed straight from the registry; installing from a clone needs no git or GitHub access.
 - GitHub Actions CI runs `typecheck`, `test`, `build`, and a CLI smoke check on **Node 18, 20, and 22** across **Ubuntu, Windows, and macOS**.
-- Releases are cut from `vX.Y.Z` tags: pushing a tag runs the `Publish` workflow (typecheck, tests, build, then `npm publish --provenance`), and every release is summarized in [CHANGELOG.md](CHANGELOG.md).
+- Releases are cut from `vX.Y.Z` tags: pushing a tag runs the `Publish` workflow (typecheck, tests, build, then `npm publish --provenance --access public`), authenticating through npm Trusted Publishing (OIDC) when configured or an `NPM_TOKEN` secret as a fallback (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing-maintainers)); every release is summarized in [CHANGELOG.md](CHANGELOG.md).
 - Tests use synthetic verification only — no binary fixtures, no network calls, and no wall-clock timing. CLI tests drive `runCli` in-process with captured streams and temporary directories.
 - The demo images in `assets/` are for documentation only and are regenerated with `generateEffect` as described in [Demo](#demo).
 

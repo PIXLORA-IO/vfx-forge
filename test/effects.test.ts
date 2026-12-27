@@ -670,6 +670,10 @@ describe('resolveEffectOptions', () => {
       facing: 'right',
       shape: 'ring',
       strikes: 1,
+      outline: null,
+      flipX: false,
+      flipY: false,
+      ramp: null,
     });
     expect(resolveEffectOptions('hit-flash').frames).toBe(4);
     expect(resolveEffectOptions('slash').frames).toBe(6);
@@ -712,6 +716,10 @@ describe('resolveEffectOptions', () => {
       facing: 'right',
       shape: 'ring',
       strikes: 1,
+      outline: null,
+      flipX: false,
+      flipY: false,
+      ramp: null,
     });
 
     const inline = settingsFromResolved(

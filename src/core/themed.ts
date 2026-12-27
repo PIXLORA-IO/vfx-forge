@@ -20,7 +20,7 @@ import { renderTrail } from './effects/themed/trail';
 import { renderVortex } from './effects/themed/vortex';
 import { renderWave } from './effects/themed/wave';
 import type { RenderContext } from './effects/util';
-import { THEME_RAMPS } from './ramps';
+import { THEME_RAMPS, resolveRamp } from './ramps';
 
 export interface EffectThemeDescriptor {
   name: EffectTheme;
@@ -191,7 +191,11 @@ const FORM_RENDERERS: Record<EffectForm, ThemedRenderer> = {
   shield: renderShield,
 };
 
-/** Renders a themed effect by binding its theme ramp to the shared form renderer. */
+/**
+ * Renders a themed effect by binding its theme ramp to the shared form
+ * renderer; a custom options.ramp (ctx.ramp) overrides the theme ramp and is
+ * resampled to its length.
+ */
 export function renderThemedEffect(theme: EffectTheme, form: EffectForm, ctx: RenderContext): PixelGrid[] {
-  return FORM_RENDERERS[form](ctx, THEME_RAMPS[theme]);
+  return FORM_RENDERERS[form](ctx, resolveRamp(ctx.ramp, THEME_RAMPS[theme]));
 }

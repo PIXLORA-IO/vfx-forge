@@ -23,6 +23,7 @@ import { renderSlash } from './effects/slash';
 import { renderSmokePuff } from './effects/smoke-puff';
 import { renderSparkBurst } from './effects/spark-burst';
 import type { RenderContext } from './effects/util';
+import { postProcessFrames } from './postprocess';
 import { renderThemedEffect } from './themed';
 
 type Renderer = (ctx: RenderContext) => PixelGrid[];
@@ -56,12 +57,15 @@ function themedRenderer(effect: Exclude<EffectName, BaseEffectName>): Renderer {
   return (ctx) => renderThemedEffect(theme, form, ctx);
 }
 
-/** Renders the raw canonical-color frames for already-resolved options. */
+/**
+ * Renders frames for already-resolved options and applies the render-stage
+ * post-processing (outline, horizontal/vertical mirroring).
+ */
 export function renderEffectFrames(resolved: ResolvedEffectOptions): PixelGrid[] {
   const render: Renderer = isBaseEffectName(resolved.effect)
     ? BASE_RENDERERS[resolved.effect]
     : themedRenderer(resolved.effect);
-  return render({
+  const frames = render({
     size: resolved.size,
     frames: resolved.frames,
     seed: resolved.seed,
@@ -69,5 +73,7 @@ export function renderEffectFrames(resolved: ResolvedEffectOptions): PixelGrid[]
     facing: resolved.facing,
     shape: resolved.shape,
     strikes: resolved.strikes,
+    ramp: resolved.ramp ?? undefined,
   });
+  return postProcessFrames(frames, resolved);
 }

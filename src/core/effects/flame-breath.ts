@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { FIRE_RAMP } from '../ramps';
+import { FIRE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { FacingDirection, PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -29,6 +29,7 @@ const FACING_VECTORS: Record<FacingDirection, readonly [number, number]> = {
  */
 export function renderFlameBreath(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed, facing } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0xfb4e));
   const [dx, dy] = FACING_VECTORS[facing];
   const cx = size / 2;
@@ -100,17 +101,17 @@ export function renderFlameBreath(ctx: RenderContext): PixelGrid[] {
             (hash2(x, y, bodySeed) - 0.5) * 0.08;
           let color: RGBA;
           if (heat < 0.12) {
-            color = FIRE_RAMP[0] as RGBA;
+            color = fire[0] as RGBA;
           } else if (heat < 0.32) {
-            color = FIRE_RAMP[1] as RGBA;
+            color = fire[1] as RGBA;
           } else if (heat < 0.52) {
-            color = FIRE_RAMP[2] as RGBA;
+            color = fire[2] as RGBA;
           } else if (heat < 0.72) {
-            color = FIRE_RAMP[3] as RGBA;
+            color = fire[3] as RGBA;
           } else if (heat < 0.88) {
-            color = FIRE_RAMP[4] as RGBA;
+            color = fire[4] as RGBA;
           } else {
-            color = FIRE_RAMP[5] as RGBA;
+            color = fire[5] as RGBA;
           }
           setPixel(canvas, x, y, color);
         }
@@ -124,7 +125,7 @@ export function renderFlameBreath(ctx: RenderContext): PixelGrid[] {
         for (let x = 0; x < size; x += 1) {
           const ox = x + 0.5 - mouthX;
           const oy = y + 0.5 - mouthY;
-          if (ox * ox + oy * oy <= flare * flare) setPixel(canvas, x, y, FIRE_RAMP[0] as RGBA);
+          if (ox * ox + oy * oy <= flare * flare) setPixel(canvas, x, y, fire[0] as RGBA);
         }
       }
     }
@@ -138,10 +139,10 @@ export function renderFlameBreath(ctx: RenderContext): PixelGrid[] {
         const sv = spark.slope * (fu - originU) + Math.sin(local * 7 + spark.phase) * spark.wobble * local;
         const sx = cx + dx * fu - dy * sv;
         const sy = cy + dy * fu + dx * sv;
-        const color = local < 0.45 ? (FIRE_RAMP[1] as RGBA) : (FIRE_RAMP[3] as RGBA);
+        const color = local < 0.45 ? (fire[1] as RGBA) : (fire[3] as RGBA);
         setPixel(canvas, Math.floor(sx), Math.floor(sy), color);
         if (size >= 40 && local < 0.5) {
-          setPixel(canvas, Math.floor(sx - dx * 1.4), Math.floor(sy - dy * 1.4), FIRE_RAMP[2] as RGBA);
+          setPixel(canvas, Math.floor(sx - dx * 1.4), Math.floor(sy - dy * 1.4), fire[2] as RGBA);
         }
       }
     }

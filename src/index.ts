@@ -8,13 +8,16 @@ export {
   EFFECT_DESCRIPTORS,
   MAX_COLORS,
   MAX_FRAMES,
+  MAX_RAMP_COLORS,
   MAX_SIZE,
   MAX_STRIKES,
   MIN_FRAMES,
+  MIN_RAMP_COLORS,
   MIN_SIZE,
   defaultFramesFor,
   isEffectName,
   listEffects,
+  parseRampColors,
   resolveEffectOptions,
   settingsFromResolved,
 } from './core/options';
@@ -60,7 +63,11 @@ export {
   THEME_RAMPS,
   WATER_RAMP,
   WIND_RAMP,
+  resampleRamp,
+  resolveRamp,
 } from './core/ramps';
+
+export { flipHorizontal, flipVertical } from './core/postprocess';
 
 export { EFFECT_FORMS, EFFECT_THEMES } from './core/themed';
 export type { EffectFormDescriptor, EffectThemeDescriptor } from './core/themed';
@@ -75,5 +82,7 @@ export {
 export type { CustomEffectDefinition } from './core/custom';
 export { writeEffectOutput } from './io/output';
 export type { WriteEffectOptions, WrittenEffect } from './io/output';
+export { encodeGif } from './io/gif';
+export type { GifEncodeOptions } from './io/gif';
 
 export { readPngFile, writePngFile } from 'pixel-snap';

@@ -1,5 +1,5 @@
 import { createCanvas, linePixels, setPixel } from '../draw';
-import { ENERGY_RAMP } from '../ramps';
+import { ENERGY_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -71,6 +71,7 @@ function addHalo(source: Set<number>, size: number, into: Set<number>): void {
  */
 export function renderLightning(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed, strikes } = ctx;
+  const energy = resolveRamp(ctx.ramp, ENERGY_RAMP);
   const out: PixelGrid[] = [];
   let previousCore = new Set<number>();
 
@@ -85,7 +86,7 @@ export function renderLightning(ctx: RenderContext): PixelGrid[] {
         const gx = key % size;
         const gy = Math.floor(key / size);
         if (hash2(gx, gy, ghostSeed) >= 0.42) continue;
-        const color = hash2(gx, gy, ghostSeed + 1) < 0.3 ? (ENERGY_RAMP[1] as RGBA) : (ENERGY_RAMP[2] as RGBA);
+        const color = hash2(gx, gy, ghostSeed + 1) < 0.3 ? (energy[1] as RGBA) : (energy[2] as RGBA);
         setPixel(canvas, gx, gy, color);
       }
       out.push(canvas);
@@ -139,18 +140,18 @@ export function renderLightning(ctx: RenderContext): PixelGrid[] {
         const y = Math.floor(key / size);
         if (((x + y) & 1) !== 0) continue;
         if (hash2(x, y, mixSeed(seed, 0x01a5)) < 0.35) continue;
-        const color = hash2(x, y, mixSeed(seed, 0x01a6)) < 0.3 ? (ENERGY_RAMP[3] as RGBA) : (ENERGY_RAMP[2] as RGBA);
+        const color = hash2(x, y, mixSeed(seed, 0x01a6)) < 0.3 ? (energy[3] as RGBA) : (energy[2] as RGBA);
         setPixel(canvas, x, y, color);
       }
     }
     for (const key of haloMain) {
-      setPixel(canvas, key % size, Math.floor(key / size), ENERGY_RAMP[1] as RGBA);
+      setPixel(canvas, key % size, Math.floor(key / size), energy[1] as RGBA);
     }
     for (const key of branchCore) {
-      setPixel(canvas, key % size, Math.floor(key / size), ENERGY_RAMP[1] as RGBA);
+      setPixel(canvas, key % size, Math.floor(key / size), energy[1] as RGBA);
     }
     for (const key of mainCore) {
-      setPixel(canvas, key % size, Math.floor(key / size), ENERGY_RAMP[0] as RGBA);
+      setPixel(canvas, key % size, Math.floor(key / size), energy[0] as RGBA);
     }
 
     previousCore = allCore;

@@ -1,6 +1,6 @@
 import { createCanvas, drawCircle, linePixels, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { FIRE_RAMP } from '../ramps';
+import { FIRE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -20,6 +20,7 @@ interface Spark {
  */
 export function renderSparkBurst(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0x5ba4));
   const center = size / 2;
   const count = Math.max(8, Math.min(20, Math.round(size / 2.1)));
@@ -46,7 +47,7 @@ export function renderSparkBurst(ctx: RenderContext): PixelGrid[] {
       const pop = 1 - smoothstep(0.08, 0.42, t);
       if (pop > 0.02) {
         const radius = Math.max(0.8, size * 0.075 * pop * (0.7 + 0.3 * pop));
-        drawCircle(canvas, center, center, radius, FIRE_RAMP[0] as RGBA);
+        drawCircle(canvas, center, center, radius, fire[0] as RGBA);
       }
 
       for (const spark of sparks) {
@@ -72,11 +73,11 @@ export function renderSparkBurst(ctx: RenderContext): PixelGrid[] {
           if (fadeOut > 0 && hash2(px, py, trailSeed) < fadeOut * 1.05) continue;
           let color: RGBA;
           if (along >= 0.72) {
-            color = local < 0.45 ? (FIRE_RAMP[0] as RGBA) : (FIRE_RAMP[1] as RGBA);
+            color = local < 0.45 ? (fire[0] as RGBA) : (fire[1] as RGBA);
           } else if (along >= 0.38) {
-            color = local < 0.45 ? (FIRE_RAMP[1] as RGBA) : (FIRE_RAMP[2] as RGBA);
+            color = local < 0.45 ? (fire[1] as RGBA) : (fire[2] as RGBA);
           } else {
-            color = FIRE_RAMP[3] as RGBA;
+            color = fire[3] as RGBA;
           }
           setPixel(canvas, px, py, color);
         }

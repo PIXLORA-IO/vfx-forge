@@ -1,4 +1,4 @@
-import type { FacingDirection, ShockwaveShape, SlashDirection } from '../../types';
+import type { FacingDirection, RGBA, ShockwaveShape, SlashDirection } from '../../types';
 
 export interface RenderContext {
   size: number;
@@ -8,6 +8,8 @@ export interface RenderContext {
   facing: FacingDirection;
   shape: ShockwaveShape;
   strikes: number;
+  /** Custom hot-to-cool ramp from options.ramp; undefined uses the effect's canonical ramp. */
+  ramp?: readonly RGBA[];
 }
 
 /** Normalized frame time: 0 on the first frame, 1 on the last. A single frame sits at 0.5. */

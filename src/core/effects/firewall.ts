@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { FIRE_RAMP } from '../ramps';
+import { FIRE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { dither, frameTime, type RenderContext } from './util';
@@ -31,6 +31,7 @@ interface Ember {
  */
 export function renderFirewall(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed } = ctx;
+  const fire = resolveRamp(ctx.ramp, FIRE_RAMP);
   const rng = createRng(mixSeed(seed, 0xf3a1));
   const baseY = size * 0.86;
   const bodySeed = mixSeed(seed, 0xb0f3);
@@ -88,7 +89,7 @@ export function renderFirewall(ctx: RenderContext): PixelGrid[] {
           for (let x = left; x <= right; x += 1) {
             if (!dither(x + row, y)) continue;
             if (hash2(x, y, dissolveSeed) > baseFade * 1.05) continue;
-            setPixel(canvas, x, y, row === 0 ? (FIRE_RAMP[2] as RGBA) : (FIRE_RAMP[4] as RGBA));
+            setPixel(canvas, x, y, row === 0 ? (fire[2] as RGBA) : (fire[4] as RGBA));
           }
         }
       }
@@ -141,17 +142,17 @@ export function renderFirewall(ctx: RenderContext): PixelGrid[] {
             if (hash2(x, y, dissolveSeed) < dissolve * (0.35 + 0.85 * heat)) continue;
             let color: RGBA;
             if (heat < 0.1) {
-              color = FIRE_RAMP[0] as RGBA;
+              color = fire[0] as RGBA;
             } else if (heat < 0.3) {
-              color = FIRE_RAMP[1] as RGBA;
+              color = fire[1] as RGBA;
             } else if (heat < 0.5) {
-              color = FIRE_RAMP[2] as RGBA;
+              color = fire[2] as RGBA;
             } else if (heat < 0.68) {
-              color = FIRE_RAMP[3] as RGBA;
+              color = fire[3] as RGBA;
             } else if (heat < 0.84) {
-              color = FIRE_RAMP[4] as RGBA;
+              color = fire[4] as RGBA;
             } else {
-              color = FIRE_RAMP[5] as RGBA;
+              color = fire[5] as RGBA;
             }
             setPixel(canvas, x, y, color);
           }
@@ -164,7 +165,7 @@ export function renderFirewall(ctx: RenderContext): PixelGrid[] {
         if (local >= 1) continue;
         const ex = ember.x + Math.sin(local * 5 + ember.phase) * ember.sway;
         const ey = baseY - size * 0.08 - ember.rise * easeOutCubic(local);
-        const color = local < 0.45 ? (FIRE_RAMP[1] as RGBA) : (FIRE_RAMP[3] as RGBA);
+        const color = local < 0.45 ? (fire[1] as RGBA) : (fire[3] as RGBA);
         setPixel(canvas, Math.floor(ex), Math.floor(ey), color);
       }
     }

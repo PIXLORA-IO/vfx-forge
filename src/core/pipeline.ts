@@ -69,8 +69,10 @@ function lockPalette(frames: PixelGrid[], resolved: ResolvedEffectOptions<string
 }
 
 /**
- * Renders raw canonical-color frames for an effect without palette locking,
- * upscaling, or packing. Useful when you want to draw the frames yourself.
+ * Renders frames for an effect without palette locking, upscaling, or
+ * packing. Render-stage post-processing options (outline, flipX, flipY, and
+ * the custom ramp) are applied. Useful when you want to draw the frames
+ * yourself.
  */
 export function renderEffect(effect: EffectName, options: EffectOptions = {}): PixelGrid[] {
   const resolved = resolveEffectOptions(effect, options);
@@ -184,7 +186,8 @@ export function assembleGenerated<E extends string>(
  *
  * Order of operations:
  *   1. Resolve and validate every option (including unused per-effect ones).
- *   2. Render seeded frames with the effect's canonical ramps.
+ *   2. Render seeded frames with the effect's canonical ramps (or the custom
+ *      ramp override), then apply the outline and mirror post-processing.
  *   3. Lock colors to a palette (built-in/file/inline, or one shared Median-Cut palette).
  *   4. Apply the optional integer nearest-neighbor upscale.
  *   5. Pack a uniform sprite sheet with per-frame durations from fps.

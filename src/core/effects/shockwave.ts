@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { ENERGY_RAMP } from '../ramps';
+import { ENERGY_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -12,6 +12,7 @@ import { frameTime, type RenderContext } from './util';
  */
 export function renderShockwave(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed, shape } = ctx;
+  const energy = resolveRamp(ctx.ramp, ENERGY_RAMP);
   const rng = createRng(mixSeed(seed, 0x5c0c));
   const ground = shape === 'ground';
   const cx = size / 2;
@@ -51,13 +52,13 @@ export function renderShockwave(ctx: RenderContext): PixelGrid[] {
           const q = (delta + thickness) / (2 * thickness);
           let color: RGBA;
           if (q >= 0.62) {
-            color = ENERGY_RAMP[0] as RGBA;
+            color = energy[0] as RGBA;
           } else if (q >= 0.28) {
-            color = ENERGY_RAMP[1] as RGBA;
+            color = energy[1] as RGBA;
           } else if (t > 0.45) {
-            color = ENERGY_RAMP[3] as RGBA;
+            color = energy[3] as RGBA;
           } else {
-            color = ENERGY_RAMP[2] as RGBA;
+            color = energy[2] as RGBA;
           }
           setPixel(canvas, x, y, color);
         }

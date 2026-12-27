@@ -121,7 +121,7 @@ export interface EffectOptions {
   frames?: number;
   /** Playback rate used for frame durations (1000 / fps ms). Defaults to 12. */
   fps?: number;
-  /** Built-in palette name, path to a .hex/.gpl file, or an inline Palette. Mutually exclusive with colors. */
+  /** Built-in palette name, path to a .hex/.gpl/.pal file, or an inline Palette. Mutually exclusive with colors. */
   palette?: string | Palette;
   /** Quantize all frames to one shared Median-Cut palette of N colors. Mutually exclusive with palette. */
   colors?: number;
@@ -143,6 +143,18 @@ export interface EffectOptions {
   shape?: ShockwaveShape;
   /** Lightning and themed chain only: number of bolts, 1-4 (also passed to custom renderers). Defaults to 1. */
   strikes?: number;
+  /** Add a 1px outline in this hex color around opaque pixels (4-connected) before palette locking. */
+  outline?: string;
+  /** Mirror every frame horizontally after rendering. Defaults to false. */
+  flipX?: boolean;
+  /** Mirror every frame vertically after rendering. Defaults to false. */
+  flipY?: boolean;
+  /**
+   * Custom hot-to-cool color ramp replacing the effect's primary ramp: a
+   * comma-separated hex color string (e.g. "#ffffff,#ffea80,#ff5c1a,#3a1010")
+   * or an array of hex colors. Also passed to custom renderers as `ctx.ramp`.
+   */
+  ramp?: string | readonly string[];
 }
 
 /** @typeParam E - Effect name: built-in `EffectName`, or a custom effect slug. */
@@ -163,6 +175,10 @@ export interface ResolvedEffectOptions<E extends string = EffectName> {
   facing: FacingDirection;
   shape: ShockwaveShape;
   strikes: number;
+  outline: RGBA | null;
+  flipX: boolean;
+  flipY: boolean;
+  ramp: readonly RGBA[] | null;
 }
 
 /** JSON-friendly settings block recorded in the manifest. */
@@ -182,6 +198,10 @@ export interface ManifestSettings {
   facing: FacingDirection;
   shape: ShockwaveShape;
   strikes: number;
+  outline: string | null;
+  flipX: boolean;
+  flipY: boolean;
+  ramp: string[] | null;
 }
 
 export interface EffectDescriptor {

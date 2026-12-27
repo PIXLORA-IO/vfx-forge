@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-26
+
+### Added
+
+- **Post-processing options** — CLI flags and API options that run on every effect, built-in and custom, before palette locking:
+  - `outline` / `--outline <hex>` — adds a 1 px, 4-connected outline around solid pixels (`alpha >= 128`) using `pixel-snap`'s `addOutline(frame, color, 4, false)` without expanding the canvas; the outline color is quantized and upscaled with the rest of the art.
+  - `flipX` / `flipY` / `--flip-x` / `--flip-y` — mirror every frame horizontally or vertically across all 335 built-in effects and custom `defineEffect` renderers. The order is always outline → `flipX` → `flipY`. `flipHorizontal` and `flipVertical` are exported as standalone, non-mutating helpers.
+  - `ramp` / `--ramp <colors>` — custom hot-to-cool ramp of 2–64 hex colors (comma-separated string or string array) that replaces the effect's primary ramp. Built-in renderers resample it to their canonical ramp length (`resampleRamp`, `resolveRamp`); all 15 classics and all 320 themed effects follow it (`explosion` smoke and `debris` rocks keep their fixed secondary ramps, `debris` embers follow the custom ramp), and custom renderers receive the parsed stops as `ctx.ramp`. New exports: `parseRampColors`, `resampleRamp`, `resolveRamp`, `MIN_RAMP_COLORS` (`2`), `MAX_RAMP_COLORS` (`64`).
+- **Animated GIF preview** — `--gif` (CLI) and `writeEffectOutput(result, dir, { gif: true })` write `preview.gif` at the effect's `fps`; `WrittenEffect.preview` and the CLI `--json` summary (`preview`) report its path.
+- **Pure-JS GIF89a encoder** — `encodeGif(frames, options?)` (zero native dependencies, deterministic) with `fps`, `loop`, and `alphaThreshold` options: exact color table up to 255 opaque colors plus transparency (256 without), otherwise one shared Median-Cut palette; pixels below `alphaThreshold` (default `128`) become transparent with disposal method `2` (`1` when fully opaque); centisecond frame delays `clamp(round(100 / fps), 1, 65535)`; `NETSCAPE2.0` loop extension only for multi-frame animations. New `GifEncodeOptions` type.
+- Manifest `settings` now record `outline` (lowercase `#rrggbb` or `null`), `flipX`, `flipY`, and `ramp` (lowercase `#rrggbb` array or `null`); CLI `--json` summaries add `preview`.
+- `pixel-snap` `^1.1.0`: six additional built-in palettes (`cga`, `c64`, `zxspectrum`, `slso8`, `nyx8`, `steam-lords`) and JASC-PAL `.pal` palette files.
+
+### Changed
+
+- Pipeline order is now validate → render → post-process (outline, flips) → palette lock → upscale → pack + metadata → manifest. `renderEffect` and `renderCustomEffect` include render-stage post-processing (custom ramp, outline, flips).
+- `README.md`: live npm badge and `npx` / `npm install` instructions, post-processing and GIF sections, updated palette table, and refreshed CLI, option, manifest, and API references.
+- `package.json`: `npm pkg fix` normalized the `bin` field (no more publish warning), `prepublishOnly` no longer runs `tsup` twice (typecheck + tests only; the build runs once via `prepare`), and `pixel-snap` stays a regular `^1.1.0` npm dependency with a synced `package-lock.json`.
+- `.github/workflows/publish.yml`: publishes through npm Trusted Publishing (OIDC) when configured, with the `NPM_TOKEN` secret kept as a manual-publish fallback; supports tag pushes and manual `workflow_dispatch` runs, and is documented in `CONTRIBUTING.md`.
+- Bumped version to `1.3.0` (`package.json`, `src/version.ts`).
+- Test suite grew from 217 to 272 tests across 8 suites (new `test/postprocess.test.ts` and `test/gif.test.ts`, plus CLI coverage for `--outline`, `--flip-x`, `--flip-y`, `--ramp`, and `--gif`).
+
 ## [1.2.0] - 2026-12-26
 
 ### Added
@@ -51,7 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "New effect request" GitHub issue template and the CONTRIBUTING guide.
 - 195 tests across 6 suites.
 
-[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.3.0
 [1.2.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.2.0
 [1.1.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.1.0
 [1.0.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.0.0

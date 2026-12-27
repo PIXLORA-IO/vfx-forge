@@ -1,5 +1,5 @@
 import { createCanvas, setPixel } from '../draw';
-import { SLASH_RAMP } from '../ramps';
+import { SLASH_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -14,6 +14,7 @@ const HALF_SPAN = 1.5; // radians (~86 degrees) on each side of the bulge
  */
 export function renderSlash(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed, direction } = ctx;
+  const slash = resolveRamp(ctx.ramp, SLASH_RAMP);
   const rng = createRng(mixSeed(seed, 0x51a5));
   const rotation = direction === 'horizontal' ? 0 : direction === 'vertical' ? Math.PI / 2 : Math.PI / 4;
   const cosR = Math.cos(rotation);
@@ -62,11 +63,11 @@ export function renderSlash(ctx: RenderContext): PixelGrid[] {
           const u = (r - inner) / (radius - inner);
           let color: RGBA;
           if (q > 0.78 || u >= 0.6) {
-            color = SLASH_RAMP[0] as RGBA;
+            color = slash[0] as RGBA;
           } else if (u >= 0.28) {
-            color = SLASH_RAMP[1] as RGBA;
+            color = slash[1] as RGBA;
           } else {
-            color = SLASH_RAMP[2] as RGBA;
+            color = slash[2] as RGBA;
           }
           setPixel(canvas, x, y, color);
         }

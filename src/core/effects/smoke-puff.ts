@@ -1,6 +1,6 @@
 import { createCanvas, setPixel } from '../draw';
 import { easeOutCubic, smoothstep } from '../math';
-import { SMOKE_RAMP } from '../ramps';
+import { SMOKE_RAMP, resolveRamp } from '../ramps';
 import { createRng, hash2, mixSeed } from '../rng';
 import type { PixelGrid, RGBA } from '../../types';
 import { frameTime, type RenderContext } from './util';
@@ -22,6 +22,7 @@ interface Puff {
  */
 export function renderSmokePuff(ctx: RenderContext): PixelGrid[] {
   const { size, frames, seed } = ctx;
+  const smoke = resolveRamp(ctx.ramp, SMOKE_RAMP);
   const rng = createRng(mixSeed(seed, 0x5a0e));
   const centerX = size / 2;
   const centerY = size * 0.56;
@@ -87,13 +88,13 @@ export function renderSmokePuff(ctx: RenderContext): PixelGrid[] {
           const shade = 0.12 + inside * 0.62 + relY * 0.72 + relX * 0.22 + grain;
           let color: RGBA;
           if (shade < 0.28) {
-            color = SMOKE_RAMP[0] as RGBA;
+            color = smoke[0] as RGBA;
           } else if (shade < 0.5) {
-            color = SMOKE_RAMP[1] as RGBA;
+            color = smoke[1] as RGBA;
           } else if (shade < 0.72) {
-            color = SMOKE_RAMP[2] as RGBA;
+            color = smoke[2] as RGBA;
           } else {
-            color = SMOKE_RAMP[3] as RGBA;
+            color = smoke[3] as RGBA;
           }
           setPixel(canvas, x, y, color);
         }

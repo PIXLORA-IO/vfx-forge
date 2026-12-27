@@ -203,3 +203,32 @@ export const THEME_RAMPS: Readonly<Record<EffectTheme, readonly RGBA[]>> = Objec
   wind: WIND_RAMP,
 });
 
+/**
+ * Resamples a ramp to a target length by nearest-index mapping, so a custom
+ * ramp of any length still covers every tier an effect draws with. Returns
+ * the ramp unchanged when it already has the requested length.
+ */
+export function resampleRamp(ramp: readonly RGBA[], length: number): readonly RGBA[] {
+  if (length <= 0 || ramp.length === 0) return Object.freeze([]);
+  if (ramp.length === length) return ramp;
+  const output: RGBA[] = [];
+  for (let index = 0; index < length; index += 1) {
+    const source = length === 1 ? 0 : Math.round((index * (ramp.length - 1)) / (length - 1));
+    output.push(ramp[source] as RGBA);
+  }
+  return Object.freeze(output);
+}
+
+/**
+ * Resolves the ramp a renderer should draw with: the custom ramp resampled to
+ * the canonical ramp's length, or the canonical ramp itself when no override
+ * is set.
+ */
+export function resolveRamp(
+  custom: readonly RGBA[] | undefined,
+  base: readonly RGBA[],
+): readonly RGBA[] {
+  if (custom === undefined) return base;
+  return resampleRamp(custom, base.length);
+}
+

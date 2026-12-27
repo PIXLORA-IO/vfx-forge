@@ -2,10 +2,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { writePngFile } from 'pixel-snap';
 import type { GeneratedEffect } from '../types';
+import { encodeGif } from './gif';
 
 export interface WriteEffectOptions {
   /** Also write every final frame to frames/<name>.png. */
   pngs?: boolean;
+  /** Also write an animated preview.gif at the effect's fps. */
+  gif?: boolean;
 }
 
 export interface WrittenEffect {
@@ -14,9 +17,11 @@ export interface WrittenEffect {
   metadata: string;
   manifest: string;
   framesDir: string | null;
+  /** Path to preview.gif when the gif option is enabled, otherwise null. */
+  preview: string | null;
 }
 
-/** Writes sheet.png, sheet.json, manifest.json and optional frames/ for one effect. */
+/** Writes sheet.png, sheet.json, manifest.json and optional frames/ and preview.gif for one effect. */
 export function writeEffectOutput(
   effect: GeneratedEffect<string>,
   outputDir: string,
@@ -44,11 +49,19 @@ export function writeEffectOutput(
     framesDir = dir;
   }
 
+  let preview: string | null = null;
+  if (options.gif) {
+    const previewPath = path.join(outputDir, 'preview.gif');
+    writeFileSync(previewPath, encodeGif(effect.frames, { fps: effect.manifest.settings.fps }));
+    preview = previewPath;
+  }
+
   return {
     outputDir,
     sheet: sheetPath,
     metadata: metadataPath,
     manifest: manifestPath,
     framesDir,
+    preview,
   };
 }

@@ -5,12 +5,15 @@ import { runCli } from '../src/cli';
 import type { GenerateSummary, ListSummary } from '../src/cli';
 import {
   VERSION,
+  encodeGif,
   generateEffect,
   listEffects,
   readPngFile,
 } from '../src/index';
-import type { EffectManifest } from '../src/index';
-import { imagesEqual, makeTempDir, removeTempDir } from './helpers';
+import type { EffectManifest, PixelGrid } from '../src/index';
+import { decodeGif } from './gif-decode';
+import type { DecodedGif } from './gif-decode';
+import { imagesEqual, makeTempDir, opaqueColors, removeTempDir } from './helpers';
 
 interface CliResult {
   code: number;
@@ -53,6 +56,29 @@ function readManifest(dir: string): EffectManifest {
   return parseJson<EffectManifest>(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
 }
 
+/** Checks every decoded GIF frame against the source frames at the default alpha threshold. */
+function expectGifMatchesFrames(decoded: DecodedGif, frames: readonly PixelGrid[]): void {
+  expect(decoded.frames).toHaveLength(frames.length);
+  frames.forEach((frame, index) => {
+    const decodedFrame = decoded.frames[index]!;
+    expect(decodedFrame.width).toBe(frame.width);
+    expect(decodedFrame.height).toBe(frame.height);
+    for (let offset = 0; offset < frame.data.length; offset += 4) {
+      const alpha = frame.data[offset + 3] ?? 0;
+      const expected =
+        alpha < 128
+          ? [0, 0, 0, 0]
+          : [
+              frame.data[offset] ?? 0,
+              frame.data[offset + 1] ?? 0,
+              frame.data[offset + 2] ?? 0,
+              255,
+            ];
+      expect(Array.from(decodedFrame.canvas.subarray(offset, offset + 4))).toEqual(expected);
+    }
+  });
+}
+
 describe('version and help', () => {
   it('prints the version', async () => {
     const cwd = freshDir();
@@ -87,10 +113,16 @@ describe('version and help', () => {
       '--facing <facing>',
       '--shape <shape>',
       '--strikes <n>',
+      '--outline <hex>',
+      '--flip-x',
+      '--flip-y',
+      '--ramp <colors>',
       '--pngs',
+      '--gif',
       '--json',
       'Examples:',
       'Per-effect options:',
+      'Post-processing options (all effects, including custom renderers):',
       'built-in effects: 15 classics plus 16 themes x 20 forms',
       'ice-nova',
       'fire-beam',
@@ -262,6 +294,10 @@ describe('single effect generation', () => {
       facing: 'right',
       shape: 'ring',
       strikes: 1,
+      outline: null,
+      flipX: false,
+      flipY: false,
+      ramp: null,
     });
     expect(manifest.palette?.name).toBe('pico8');
     expect(manifest.palette?.colors).toHaveLength(16);
@@ -512,6 +548,7 @@ describe('single effect generation', () => {
     expect(output.metadata).toBe(path.join(outDir, 'sheet.json'));
     expect(output.manifest).toBe(path.join(outDir, 'manifest.json'));
     expect(output.framesDir).toBeNull();
+    expect(output.preview).toBeNull();
     expect(output.palette).toBeNull();
     expect(output.settings).toEqual({
       seed: 6,
@@ -529,6 +566,10 @@ describe('single effect generation', () => {
       facing: 'right',
       shape: 'ring',
       strikes: 3,
+      outline: null,
+      flipX: false,
+      flipY: false,
+      ramp: null,
     });
     expect(output.layout).toEqual({
       width: 64,
@@ -568,6 +609,219 @@ describe('single effect generation', () => {
       expect(frame.file).toBe(path.join(framesDir, `${frame.name}.png`));
       expect(existsSync(frame.file!)).toBe(true);
     }
+  });
+});
+
+describe('post-processing options', () => {
+  it('applies --outline, --flip-x, --flip-y, and --ramp end to end', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      [
+        'lightning',
+        '--seed',
+        '6',
+        '--outline',
+        '#ABC',
+        '--flip-x',
+        '--flip-y',
+        '--ramp',
+        '#ffffff, #ffea80, #FF5C1A, #3a1010',
+        '--json',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const output = parseJson<GenerateSummary>(result.stdout).outputs[0]!;
+    const outDir = path.join(cwd, 'lightning-6');
+    expect(output.outputDir).toBe(outDir);
+    expect(output.framesDir).toBeNull();
+    expect(output.preview).toBeNull();
+    expect(output.settings).toMatchObject({
+      outline: '#aabbcc',
+      flipX: true,
+      flipY: true,
+      ramp: ['#ffffff', '#ffea80', '#ff5c1a', '#3a1010'],
+    });
+    expect(readdirSync(outDir).sort()).toEqual(['manifest.json', 'sheet.json', 'sheet.png']);
+
+    const expected = generateEffect('lightning', {
+      seed: 6,
+      outline: '#aabbcc',
+      flipX: true,
+      flipY: true,
+      ramp: ['#ffffff', '#ffea80', '#ff5c1a', '#3a1010'],
+    });
+    expect(readManifest(outDir)).toEqual(expected.manifest);
+    expect(imagesEqual(readPngFile(output.sheet), expected.sheet)).toBe(true);
+
+    // Only the custom ramp colors and the outline color survive in the packed sheet.
+    const allowed = new Set(['#ffffff', '#ffea80', '#ff5c1a', '#3a1010', '#aabbcc']);
+    const sheetColors = opaqueColors(readPngFile(output.sheet));
+    expect(sheetColors.length).toBeGreaterThan(0);
+    for (const hex of sheetColors) expect(allowed.has(hex)).toBe(true);
+  });
+
+  it('mirrors asymmetrical effects and normalizes settings in text mode', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      ['muzzle-flash', '--seed', '4', '--flip-x', '--outline', '#FF004D', '--ramp', '#fff,#000'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const outDir = path.join(cwd, 'muzzle-flash-4');
+    const manifest = readManifest(outDir);
+    expect(manifest.settings).toMatchObject({
+      outline: '#ff004d',
+      flipX: true,
+      flipY: false,
+      ramp: ['#ffffff', '#000000'],
+    });
+    const expected = generateEffect('muzzle-flash', {
+      seed: 4,
+      flipX: true,
+      outline: '#ff004d',
+      ramp: ['#ffffff', '#000000'],
+    });
+    expect(manifest).toEqual(expected.manifest);
+    expect(imagesEqual(readPngFile(path.join(outDir, 'sheet.png')), expected.sheet)).toBe(true);
+    expect(result.stdout).toContain(`Wrote ${path.join('muzzle-flash-4', 'sheet.png')}`);
+
+    const verticalCwd = freshDir();
+    const vertical = await run(['heal', '--seed', '3', '--flip-y', '--json'], verticalCwd);
+    expect(vertical.code).toBe(0);
+    expect(vertical.stderr).toBe('');
+    const verticalOutput = parseJson<GenerateSummary>(vertical.stdout).outputs[0]!;
+    expect(verticalOutput.settings).toMatchObject({ flipX: false, flipY: true, outline: null, ramp: null });
+    const verticalExpected = generateEffect('heal', { seed: 3, flipY: true });
+    expect(readManifest(verticalOutput.outputDir)).toEqual(verticalExpected.manifest);
+    expect(imagesEqual(readPngFile(verticalOutput.sheet), verticalExpected.sheet)).toBe(true);
+  });
+});
+
+describe('animated GIF preview (--gif)', () => {
+  it('writes preview.gif at the effect fps and logs it', async () => {
+    const cwd = freshDir();
+    const result = await run(['hit-flash', '--seed', '4', '--fps', '10', '--gif'], cwd);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const outDir = path.join(cwd, 'hit-flash-4');
+    expect(readdirSync(outDir).sort()).toEqual([
+      'manifest.json',
+      'preview.gif',
+      'sheet.json',
+      'sheet.png',
+    ]);
+    const lines = result.stdout.trimEnd().split('\n');
+    expect(lines).toHaveLength(5);
+    expect(lines[0]).toMatch(/^hit-flash -> hit-flash-4: 4 frames \(32x32 px, 100 ms\/frame,/);
+    expect(lines[4]).toBe(`Wrote ${path.join('hit-flash-4', 'preview.gif')}`);
+
+    const expected = generateEffect('hit-flash', { seed: 4, fps: 10 });
+    const bytes = new Uint8Array(readFileSync(path.join(outDir, 'preview.gif')));
+    expect(
+      Buffer.from(bytes).equals(Buffer.from(encodeGif(expected.frames, { fps: 10 }))),
+    ).toBe(true);
+    const decoded = decodeGif(bytes);
+    expect([decoded.width, decoded.height]).toEqual([32, 32]);
+    expect(decoded.loopCount).toBe(0);
+    expect(decoded.frames).toHaveLength(expected.frames.length);
+    for (const frame of decoded.frames) {
+      expect(frame.delayCentiseconds).toBe(10);
+      expect(frame.disposal).toBe(2);
+      expect(frame.transparentIndex).not.toBeNull();
+    }
+    expectGifMatchesFrames(decoded, expected.frames);
+  });
+
+  it('reports the preview path in --json and combines with --pngs and palette locking', async () => {
+    const cwd = freshDir();
+    const result = await run(
+      [
+        'hit-flash',
+        '--seed',
+        '4',
+        '--palette',
+        'pico8',
+        '--scale',
+        '2',
+        '--fps',
+        '8',
+        '--pngs',
+        '--gif',
+        '--json',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const output = parseJson<GenerateSummary>(result.stdout).outputs[0]!;
+    const outDir = path.join(cwd, 'hit-flash-4');
+    const framesDir = path.join(outDir, 'frames');
+    expect(output.framesDir).toBe(framesDir);
+    expect(output.preview).toBe(path.join(outDir, 'preview.gif'));
+    expect(readdirSync(outDir).sort()).toEqual([
+      'frames',
+      'manifest.json',
+      'preview.gif',
+      'sheet.json',
+      'sheet.png',
+    ]);
+
+    const expected = generateEffect('hit-flash', { seed: 4, palette: 'pico8', scale: 2, fps: 8 });
+    const decoded = decodeGif(new Uint8Array(readFileSync(output.preview as string)));
+    expect([decoded.width, decoded.height]).toEqual([64, 64]);
+    expect(decoded.frames).toHaveLength(expected.frames.length);
+    for (const frame of decoded.frames) expect(frame.delayCentiseconds).toBe(13);
+    expectGifMatchesFrames(decoded, expected.frames);
+
+    const allowed = new Set(expected.manifest.palette?.colors ?? []);
+    expect(allowed.size).toBe(16);
+    for (const frame of expected.frames) {
+      for (const hex of opaqueColors(frame)) expect(allowed.has(hex)).toBe(true);
+    }
+    expected.frames.forEach((frame, index) => {
+      const name = expected.manifest.frames[index]!.name;
+      const writtenFrame = readPngFile(path.join(framesDir, `${name}.png`));
+      expect(imagesEqual(writtenFrame, frame)).toBe(true);
+    });
+  });
+
+  it('omits the loop extension for single-frame previews and stays off by default', async () => {
+    const cwd = freshDir();
+    const single = await run(
+      ['hit-flash', '--seed', '2', '--frames', '1', '--fps', '6', '--gif', '--json'],
+      cwd,
+    );
+    expect(single.code).toBe(0);
+    expect(single.stderr).toBe('');
+    const output = parseJson<GenerateSummary>(single.stdout).outputs[0]!;
+    const decoded = decodeGif(new Uint8Array(readFileSync(output.preview as string)));
+    expect(decoded.frames).toHaveLength(1);
+    expect(decoded.loopCount).toBeNull();
+    expect(decoded.frames[0]!.delayCentiseconds).toBe(17);
+    expectGifMatchesFrames(
+      decoded,
+      generateEffect('hit-flash', { seed: 2, frames: 1, fps: 6 }).frames,
+    );
+
+    const plainCwd = freshDir();
+    const plain = await run(['hit-flash', '--seed', '2', '--json'], plainCwd);
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toBe('');
+    const plainOutput = parseJson<GenerateSummary>(plain.stdout).outputs[0]!;
+    expect(plainOutput.preview).toBeNull();
+    expect(existsSync(path.join(plainOutput.outputDir, 'preview.gif'))).toBe(false);
+    expect(readdirSync(plainOutput.outputDir).sort()).toEqual([
+      'manifest.json',
+      'sheet.json',
+      'sheet.png',
+    ]);
   });
 });
 
@@ -725,17 +979,38 @@ describe('validation errors', () => {
     },
     {
       args: ['explosion', '--palette', ''],
-      error: 'Invalid --palette "": expected a palette name or a .hex/.gpl file path.',
+      error: 'Invalid --palette "": expected a palette name or a .hex/.gpl/.pal file path.',
     },
     {
       args: ['explosion', '--palette', 'no-such-palette-xyz'],
       error:
-        'Unknown palette "no-such-palette-xyz". Use a built-in palette (pico8, gameboy, endesga32, sweetie16) or a path to an existing .hex or .gpl file.',
+        'Unknown palette "no-such-palette-xyz". Use a built-in palette (pico8, gameboy, endesga32, sweetie16, cga, c64, zxspectrum, slso8, nyx8, steam-lords) or a path to an existing .hex, .gpl, or .pal file.',
     },
     {
       args: ['explosion', '--palette', 'definitely-missing.hex'],
       error:
-        'Unknown palette "definitely-missing.hex". Use a built-in palette (pico8, gameboy, endesga32, sweetie16) or a path to an existing .hex or .gpl file.',
+        'Unknown palette "definitely-missing.hex". Use a built-in palette (pico8, gameboy, endesga32, sweetie16, cga, c64, zxspectrum, slso8, nyx8, steam-lords) or a path to an existing .hex, .gpl, or .pal file.',
+    },
+    {
+      args: ['explosion', '--outline', 'nope'],
+      error: 'Invalid --outline "nope": expected a hex color like #1a0d1f.',
+    },
+    {
+      args: ['explosion', '--outline', '#12345'],
+      error: 'Invalid --outline "#12345": expected a hex color like #1a0d1f.',
+    },
+    {
+      args: ['explosion', '--ramp', '#ffffff'],
+      error: 'Invalid --ramp "#ffffff": ramp must contain at least 2 colors (received 1).',
+    },
+    {
+      args: ['explosion', '--ramp', ''],
+      error: 'Invalid --ramp "": ramp must contain at least 2 colors (received 0).',
+    },
+    {
+      args: ['explosion', '--ramp', '#ffffff,zzz'],
+      error:
+        'Invalid --ramp "#ffffff,zzz": ramp color 2 must be a hex color like #ff004d (received "zzz").',
     },
   ];
 
@@ -745,6 +1020,18 @@ describe('validation errors', () => {
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe(`vfx-forge: error: ${error}\n`);
+    expect(readdirSync(cwd)).toEqual([]);
+  });
+
+  it('rejects a --ramp with more than 64 colors', async () => {
+    const cwd = freshDir();
+    const ramp = Array.from({ length: 65 }, () => '#010203').join(',');
+    const result = await run(['explosion', '--ramp', ramp], cwd);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(
+      `vfx-forge: error: Invalid --ramp "${ramp}": ramp must contain at most 64 colors (received 65).\n`,
+    );
     expect(readdirSync(cwd)).toEqual([]);
   });
 });
@@ -815,6 +1102,15 @@ describe('JSON error envelope', () => {
     {
       args: ['explosion', '--palette', 'pico8', '--colors', '8', '--json'],
       error: 'Specify either "colors" or "palette", not both.',
+    },
+    {
+      args: ['explosion', '--ramp', 'red,blue', '--json'],
+      error:
+        'Invalid --ramp "red,blue": ramp color 1 must be a hex color like #ff004d (received "red").',
+    },
+    {
+      args: ['explosion', '--outline', 'nope', '--json'],
+      error: 'Invalid --outline "nope": expected a hex color like #1a0d1f.',
     },
   ];
 

@@ -1,5 +1,6 @@
 import { MAX_FRAMES, MIN_FRAMES, resolveCustomEffectOptions } from './options';
 import { assembleGenerated } from './pipeline';
+import { postProcessFrames } from './postprocess';
 import type { RenderContext } from './effects/util';
 import type { EffectOptions, GeneratedEffect, PixelGrid, ResolvedEffectOptions } from '../types';
 
@@ -123,9 +124,10 @@ function renderWith<E extends string>(
     facing: resolved.facing,
     shape: resolved.shape,
     strikes: resolved.strikes,
+    ramp: resolved.ramp ?? undefined,
   });
   validateRenderedFrames(resolved.effect, rendered, resolved.frames, resolved.size);
-  return rendered;
+  return postProcessFrames(rendered, resolved);
 }
 
 /** Validates and freezes a custom effect definition so it can be reused safely. */
@@ -139,6 +141,7 @@ export function defineEffect<E extends string>(
 /**
  * Renders raw custom-effect frames in their own colors without palette
  * locking, upscaling, or packing — the custom counterpart of `renderEffect`.
+ * Render-stage post-processing options (outline, flipX, flipY) are applied.
  */
 export function renderCustomEffect<E extends string>(
   definition: CustomEffectDefinition<E>,

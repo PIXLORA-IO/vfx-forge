@@ -1,4 +1,4 @@
-import { METADATA_FORMATS, isMetadataFormat, loadPalette } from 'pixel-snap';
+import { METADATA_FORMATS, formatHexColor, isMetadataFormat, loadPalette, parseHexColor } from 'pixel-snap';
 import {
   BASE_EFFECT_NAMES,
   EFFECT_NAMES,
@@ -11,6 +11,7 @@ import {
   type EffectOptions,
   type ManifestSettings,
   type Palette,
+  type RGBA,
   type ResolvedEffectOptions,
   type ThemedEffectName,
 } from '../types';
@@ -25,6 +26,8 @@ export const MIN_FRAMES = 1;
 export const MAX_FRAMES = 64;
 export const MAX_STRIKES = 4;
 export const MAX_COLORS = 65536;
+export const MIN_RAMP_COLORS = 2;
+export const MAX_RAMP_COLORS = 64;
 
 interface EffectMeta {
   summary: string;
@@ -172,6 +175,45 @@ function assertInteger(
 }
 
 /**
+ * Parses a custom hot-to-cool color ramp from a comma-separated hex color
+ * string (e.g. "#ffffff,#ffea80,#ff5c1a,#3a1010") or an array of hex colors.
+ * Every entry must be a 3, 4, 6, or 8 digit hex color; alpha is ignored and
+ * the returned colors are opaque.
+ */
+export function parseRampColors(input: string | readonly string[]): RGBA[] {
+  let entries: readonly unknown[];
+  if (typeof input === 'string') {
+    const parts = input.split(',').map((entry) => entry.trim());
+    entries = parts.length === 1 && parts[0] === '' ? [] : parts;
+  } else if (Array.isArray(input)) {
+    entries = input as readonly unknown[];
+  } else {
+    throw new TypeError(
+      'ramp must be a comma-separated hex color string or an array of hex color strings.',
+    );
+  }
+
+  if (entries.length < MIN_RAMP_COLORS || entries.length > MAX_RAMP_COLORS) {
+    const bound = entries.length < MIN_RAMP_COLORS ? `at least ${MIN_RAMP_COLORS}` : `at most ${MAX_RAMP_COLORS}`;
+    throw new RangeError(`ramp must contain ${bound} colors (received ${entries.length}).`);
+  }
+
+  return entries.map((entry, index) => {
+    if (typeof entry !== 'string') {
+      throw new TypeError(
+        `ramp color ${index + 1} must be a hex color string (received ${typeof entry}).`,
+      );
+    }
+    try {
+      const { r, g, b } = parseHexColor(entry);
+      return { r, g, b, a: 255 };
+    } catch {
+      throw new Error(`ramp color ${index + 1} must be a hex color like #ff004d (received "${entry}").`);
+    }
+  });
+}
+
+/**
  * Validates and normalizes every effect option up front — including options
  * the selected effect does not use — so typos never pass silently. Palette
  * sources are resolved here too, so an unknown palette name or missing file
@@ -247,7 +289,7 @@ function resolveOptionsFor<E extends string>(
       palette = options.palette;
     } else {
       throw new TypeError(
-        'palette must be a palette name, a .hex/.gpl file path, or an inline Palette object.',
+        'palette must be a palette name, a .hex/.gpl/.pal file path, or an inline Palette object.',
       );
     }
   }
@@ -292,6 +334,30 @@ function resolveOptionsFor<E extends string>(
 
   const strikes = assertInteger(options.strikes ?? 1, 'strikes', 1, MAX_STRIKES);
 
+  let outline: RGBA | null = null;
+  if (options.outline !== undefined) {
+    if (typeof options.outline !== 'string') {
+      throw new TypeError(`outline must be a hex color string (received ${typeof options.outline}).`);
+    }
+    try {
+      const { r, g, b } = parseHexColor(options.outline);
+      outline = { r, g, b, a: 255 };
+    } catch {
+      throw new Error(`outline must be a hex color like #1a0d1f (received "${options.outline}").`);
+    }
+  }
+
+  const flipX = options.flipX ?? false;
+  if (typeof flipX !== 'boolean') {
+    throw new TypeError(`flipX must be a boolean (received ${typeof options.flipX}).`);
+  }
+  const flipY = options.flipY ?? false;
+  if (typeof flipY !== 'boolean') {
+    throw new TypeError(`flipY must be a boolean (received ${typeof options.flipY}).`);
+  }
+
+  const ramp = options.ramp === undefined ? null : Object.freeze(parseRampColors(options.ramp));
+
   return {
     effect,
     seed,
@@ -309,6 +375,10 @@ function resolveOptionsFor<E extends string>(
     facing,
     shape,
     strikes,
+    outline,
+    flipX,
+    flipY,
+    ramp,
   };
 }
 
@@ -335,5 +405,9 @@ export function settingsFromResolved(resolved: ResolvedEffectOptions<string>): M
     facing: resolved.facing,
     shape: resolved.shape,
     strikes: resolved.strikes,
+    outline: resolved.outline === null ? null : formatHexColor(resolved.outline),
+    flipX: resolved.flipX,
+    flipY: resolved.flipY,
+    ramp: resolved.ramp === null ? null : resolved.ramp.map((color) => formatHexColor(color)),
   };
 }
