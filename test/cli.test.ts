@@ -2,15 +2,20 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli';
-import type { GenerateSummary, ListSummary } from '../src/cli';
+import type { GenerateSummary, ListSummary, ModelGenerateSummary, TrainSummary } from '../src/cli';
 import {
   VERSION,
   encodeGif,
   generateEffect,
+  generateTrainedEffect,
   listEffects,
   readPngFile,
+  renderTrainedEffect,
+  trainEffectFromImage,
+  validateTrainedEffectModel,
+  writePngFile,
 } from '../src/index';
-import type { EffectManifest, PixelGrid } from '../src/index';
+import type { EffectManifest, PixelGrid, TrainedEffectModel } from '../src/index';
 import { decodeGif } from './gif-decode';
 import type { DecodedGif } from './gif-decode';
 import { imagesEqual, makeTempDir, opaqueColors, removeTempDir } from './helpers';
@@ -1143,5 +1148,464 @@ describe('palette files', () => {
     const expected = generateEffect('hit-flash', { palette: palettePath });
     expect(readManifest(outDir)).toEqual(expected.manifest);
     expect(imagesEqual(readPngFile(output.sheet), expected.sheet)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Self-training commands (--train / --model)
+// ---------------------------------------------------------------------------
+
+const CLI_FIRE = ['#fff8dc', '#ffe066', '#ffb020', '#f26522', '#b32424', '#5c1a1b'];
+
+/** 144x24 strip of six 24x24 frames rendered from a known emitter model. */
+function referenceStripImage(): PixelGrid {
+  const model = validateTrainedEffectModel({
+    version: 1,
+    name: 'cli-probe',
+    size: 24,
+    frames: 6,
+    structure: 'burst',
+    ramp: CLI_FIRE,
+    params: {
+      count: 14,
+      originX: 0.5,
+      originY: 0.5,
+      aim: 0,
+      spread: 1,
+      speed: 0.55,
+      innerRadius: 0,
+      ease: 0.75,
+      driftX: 0,
+      driftY: 0,
+      bend: 0,
+      sizeStart: 0.09,
+      sizeEnd: 0.04,
+      core: 0.16,
+      streak: 0.35,
+      jitter: 0.25,
+      stagger: 0.2,
+      life: 1.2,
+    },
+    training: {
+      epochs: 1,
+      seed: 1,
+      colors: 8,
+      alphaThreshold: 128,
+      initialLoss: 0.5,
+      finalLoss: 0.5,
+      score: 0.6,
+      history: [{ epoch: 0, loss: 0.5 }],
+      reference: {
+        width: 24,
+        height: 24,
+        frames: 6,
+        columns: 1,
+        rows: 6,
+        cellSize: 24,
+        layout: 'strip',
+      },
+    },
+  });
+  const frames = renderTrainedEffect(model);
+  const height = (frames[0] as PixelGrid).height;
+  const width = frames.reduce((sum, frame) => sum + frame.width, 0);
+  const data = new Uint8ClampedArray(width * height * 4);
+  let cursor = 0;
+  for (const frame of frames) {
+    for (let y = 0; y < height; y += 1) {
+      const start = y * frame.width * 4;
+      data.set(frame.data.subarray(start, start + frame.width * 4), (y * width + cursor) * 4);
+    }
+    cursor += frame.width;
+  }
+  return { width, height, data };
+}
+
+describe('self-training (--train / --model)', () => {
+  it('prints the training options in --help', async () => {
+    const result = await run(['--help'], freshDir());
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    for (const snippet of [
+      '--train <image.png>',
+      '--train-name <slug>',
+      '--train-epochs <n>',
+      '--train-colors <n>',
+      '--train-frame-size <n>',
+      '--train-frames <n>',
+      '--train-columns <n>',
+      '--train-rows <n>',
+      '--model <training.json>',
+      'Training options (--train / --model):',
+    ]) {
+      expect(result.stdout).toContain(snippet);
+    }
+  });
+
+  it('trains from a reference PNG strip, writes training.json, and matches the library', async () => {
+    const cwd = freshDir();
+    const referencePath = path.join(cwd, 'flash_strip.png');
+    writePngFile(referencePath, referenceStripImage());
+
+    const result = await run(
+      ['--train', 'flash_strip.png', '--train-epochs', '4', '--train-colors', '6', '--json'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const summary = parseJson<TrainSummary>(result.stdout);
+    expect(summary.ok).toBe(true);
+    expect(summary.command).toBe('train');
+    expect(summary.outputs).toHaveLength(1);
+    const output = summary.outputs[0]!;
+    const outDir = path.join(cwd, 'flash-strip-1');
+    expect(output.effect).toBe('flash-strip');
+    expect(output.outputDir).toBe(outDir);
+    expect(output.sheet).toBe(path.join(outDir, 'sheet.png'));
+    expect(output.manifest).toBe(path.join(outDir, 'manifest.json'));
+    expect(output.training).toMatchObject({
+      model: path.join(outDir, 'training.json'),
+      name: 'flash-strip',
+      size: 24,
+      frames: 6,
+      epochs: 4,
+      seed: 1,
+      colors: 6,
+    });
+    expect(output.training.finalLoss).toBeLessThanOrEqual(output.training.initialLoss);
+    expect(output.training.score).toBeCloseTo(1 / (1 + output.training.finalLoss), 12);
+    expect(output.training.reference).toEqual({
+      width: 144,
+      height: 24,
+      frames: 6,
+      columns: 6,
+      rows: 1,
+      cellSize: 24,
+      layout: 'strip',
+    });
+    expect(readdirSync(outDir).sort()).toEqual([
+      'manifest.json',
+      'sheet.json',
+      'sheet.png',
+      'training.json',
+    ]);
+
+    const expectedModel = trainEffectFromImage(readPngFile(referencePath), {
+      name: 'flash-strip',
+      epochs: 4,
+      colors: 6,
+    });
+    expect(output.training.structure).toBe(expectedModel.structure);
+    expect(output.training.ramp).toEqual(expectedModel.ramp);
+    expect(
+      parseJson<TrainedEffectModel>(readFileSync(path.join(outDir, 'training.json'), 'utf8')),
+    ).toEqual(expectedModel);
+    const expectedEffect = generateTrainedEffect(expectedModel);
+    expect(readManifest(outDir)).toEqual(expectedEffect.manifest);
+    expect(imagesEqual(readPngFile(output.sheet), expectedEffect.sheet)).toBe(true);
+  });
+
+  it('applies generation options, slugifies the file name, and accepts layout hints', async () => {
+    const cwd = freshDir();
+    writePngFile(path.join(cwd, 'My_Burst.PNG'), referenceStripImage());
+
+    const result = await run(
+      [
+        '--train',
+        'My_Burst.PNG',
+        '--train-epochs',
+        '2',
+        '--train-frame-size',
+        '24',
+        '--palette',
+        'pico8',
+        '--gif',
+        '--pngs',
+        '-o',
+        'out',
+        '--json',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const output = parseJson<TrainSummary>(result.stdout).outputs[0]!;
+    const outDir = path.join(cwd, 'out');
+    expect(output.effect).toBe('my-burst');
+    expect(output.outputDir).toBe(outDir);
+    expect(output.training.model).toBe(path.join(outDir, 'training.json'));
+    expect(output.training.reference.layout).toBe('explicit');
+    expect(output.settings).toMatchObject({ seed: 1, size: 24, frames: 6, palette: 'pico8' });
+    expect(output.preview).toBe(path.join(outDir, 'preview.gif'));
+    expect(output.framesDir).toBe(path.join(outDir, 'frames'));
+    expect(readdirSync(outDir).sort()).toEqual([
+      'frames',
+      'manifest.json',
+      'preview.gif',
+      'sheet.json',
+      'sheet.png',
+      'training.json',
+    ]);
+    expect(readdirSync(output.framesDir as string).sort()).toEqual(
+      [0, 1, 2, 3, 4, 5].map((index) => `my-burst_${index}.png`),
+    );
+  });
+
+  it('separates reference layout hints from output options and normalizes --train-name', async () => {
+    const cwd = freshDir();
+    writePngFile(path.join(cwd, 'ref.png'), referenceStripImage());
+
+    const result = await run(
+      [
+        '--train',
+        'ref.png',
+        '--train-frames',
+        '6',
+        '--train-name',
+        'Custom-Trained',
+        '--train-epochs',
+        '1',
+        '--frames',
+        '3',
+        '--json',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const output = parseJson<TrainSummary>(result.stdout).outputs[0]!;
+    expect(output.effect).toBe('custom-trained');
+    expect(output.outputDir).toBe(path.join(cwd, 'custom-trained-1'));
+    expect(output.count).toBe(3);
+    expect(output.settings).toMatchObject({ seed: 1, size: 24, frames: 3 });
+    expect(output.training.frames).toBe(6);
+    expect(output.training.epochs).toBe(1);
+    expect(output.training.reference).toEqual({
+      width: 144,
+      height: 24,
+      frames: 6,
+      columns: 6,
+      rows: 1,
+      cellSize: 24,
+      layout: 'grid',
+    });
+  });
+
+  it('logs training progress and written files in text mode', async () => {
+    const cwd = freshDir();
+    writePngFile(path.join(cwd, 'reference.png'), referenceStripImage());
+
+    const result = await run(['--train', 'reference.png', '--train-epochs', '1', '-o', 'out'], cwd);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    const lines = result.stdout.trimEnd().split('\n');
+    expect(lines[0]).toMatch(
+      /^trained reference from reference\.png: (?:burst|ring|plume|cone|static) structure, 1 epoch, loss \d+\.\d{4} -> \d+\.\d{4}, score \d+\.\d{4}, \d+ colors, reference 6 frames \(strip\)$/,
+    );
+    expect(lines).toContain(`Wrote ${path.join('out', 'sheet.png')}`);
+    expect(lines).toContain(`Wrote ${path.join('out', 'training.json')}`);
+  });
+
+  it('regenerates from a saved training.json with --model and generation options', async () => {
+    const cwd = freshDir();
+    const referencePath = path.join(cwd, 'ref.png');
+    writePngFile(referencePath, referenceStripImage());
+    const trained = trainEffectFromImage(readPngFile(referencePath), {
+      name: 'saved-burst',
+      epochs: 2,
+    });
+    const modelPath = path.join(cwd, 'model.json');
+    writeFileSync(modelPath, `${JSON.stringify(trained, null, 2)}\n`, 'utf8');
+
+    const result = await run(
+      [
+        '--model',
+        'model.json',
+        '--size',
+        '32',
+        '--scale',
+        '2',
+        '--flip-x',
+        '--outline',
+        '#1a0d1f',
+        '--json',
+      ],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+
+    const summary = parseJson<ModelGenerateSummary>(result.stdout);
+    expect(summary.ok).toBe(true);
+    expect(summary.command).toBe('generate');
+    expect(summary.outputs).toHaveLength(1);
+    const output = summary.outputs[0]!;
+    const outDir = path.join(cwd, 'saved-burst-1');
+    expect(output.effect).toBe('saved-burst');
+    expect(output.outputDir).toBe(outDir);
+    expect(output.model).toBe(modelPath);
+    expect(output.structure).toBe(trained.structure);
+    expect(output.score).toBe(trained.training.score);
+    expect(output.settings).toMatchObject({
+      seed: 1,
+      size: 32,
+      frames: 6,
+      scale: 2,
+      flipX: true,
+      outline: '#1a0d1f',
+    });
+    expect(readdirSync(outDir).sort()).toEqual(['manifest.json', 'sheet.json', 'sheet.png']);
+
+    const expected = generateTrainedEffect(trained, {
+      size: 32,
+      scale: 2,
+      flipX: true,
+      outline: '#1a0d1f',
+    });
+    expect(readManifest(outDir)).toEqual(expected.manifest);
+    expect(imagesEqual(readPngFile(output.sheet), expected.sheet)).toBe(true);
+  });
+
+  it('rejects missing inputs and conflicting flags without writing', async () => {
+    const cwd = freshDir();
+    const cases: ReadonlyArray<{ args: string[]; error: string }> = [
+      {
+        args: ['--train', 'missing.png'],
+        error: 'vfx-forge: error: Reference image not found: "missing.png".\n',
+      },
+      {
+        args: ['--model', 'missing.json'],
+        error: 'vfx-forge: error: Trained model file not found: "missing.json".\n',
+      },
+      {
+        args: ['--train', 'missing.png', '--model', 'missing.json'],
+        error: 'vfx-forge: error: Specify either --train or --model, not both.\n',
+      },
+      {
+        args: ['explosion', '--train', 'missing.png'],
+        error: 'vfx-forge: error: Effect names cannot be combined with --train.\n',
+      },
+      {
+        args: ['explosion', '--model', 'missing.json'],
+        error: 'vfx-forge: error: Effect names cannot be combined with --model.\n',
+      },
+      {
+        args: ['explosion', '--train-epochs', '4'],
+        error: 'vfx-forge: error: --train-epochs requires --train.\n',
+      },
+    ];
+    for (const testCase of cases) {
+      const result = await run(testCase.args, cwd);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toBe(testCase.error);
+    }
+    expect(readdirSync(cwd)).toEqual([]);
+  });
+
+  it('validates training options and model files', async () => {
+    const cwd = freshDir();
+    const referencePath = path.join(cwd, 'reference.png');
+    writePngFile(referencePath, referenceStripImage());
+    writeFileSync(path.join(cwd, 'bad.json'), '{"version":2}', 'utf8');
+    writeFileSync(path.join(cwd, 'broken.json'), '{not json', 'utf8');
+    writeFileSync(path.join(cwd, 'not-a-png.png'), 'hello', 'utf8');
+    const model = trainEffectFromImage(readPngFile(referencePath), { epochs: 1 });
+    writeFileSync(path.join(cwd, 'model.json'), `${JSON.stringify(model)}\n`, 'utf8');
+
+    const cases: ReadonlyArray<{ args: string[]; error: string }> = [
+      {
+        args: ['--train', ''],
+        error: 'vfx-forge: error: Invalid --train "": expected a path to a reference PNG image.\n',
+      },
+      {
+        args: ['--model', ''],
+        error: 'vfx-forge: error: Invalid --model "": expected a path to a trained model JSON file.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-epochs', '0'],
+        error: 'vfx-forge: error: Invalid --train-epochs "0": expected an integer between 1 and 32.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-epochs', '33'],
+        error: 'vfx-forge: error: Invalid --train-epochs "33": expected an integer between 1 and 32.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-colors', '1'],
+        error: 'vfx-forge: error: Invalid --train-colors "1": expected an integer between 2 and 64.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-colors', '65'],
+        error: 'vfx-forge: error: Invalid --train-colors "65": expected an integer between 2 and 64.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-frame-size', '1'],
+        error: 'vfx-forge: error: Invalid --train-frame-size "1": expected an integer >= 2.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-frames', '0'],
+        error: 'vfx-forge: error: Invalid --train-frames "0": expected an integer between 1 and 64.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-columns', '0'],
+        error: 'vfx-forge: error: Invalid --train-columns "0": expected an integer >= 1.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-rows', '0'],
+        error: 'vfx-forge: error: Invalid --train-rows "0": expected an integer >= 1.\n',
+      },
+      {
+        args: ['--train', 'reference.png', '--train-name', 'Bad Name'],
+        error:
+          'vfx-forge: error: Invalid --train-name "Bad Name": expected a lowercase slug (a-z, 0-9, single hyphens, at most 48 characters).\n',
+      },
+      {
+        args: ['--model', 'model.json', '--train-name', 'x'],
+        error: 'vfx-forge: error: --train-name requires --train.\n',
+      },
+      {
+        args: ['--model', 'bad.json'],
+        error: 'vfx-forge: error: Unsupported trained model version 2 (expected 1).\n',
+      },
+      {
+        args: ['--train', '.'],
+        error: 'vfx-forge: error: Reference image not found: ".".\n',
+      },
+    ];
+    for (const testCase of cases) {
+      const result = await run(testCase.args, cwd);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toBe(testCase.error);
+    }
+
+    const brokenJson = await run(['--model', 'broken.json'], cwd);
+    expect(brokenJson.code).toBe(1);
+    expect(brokenJson.stderr.startsWith('vfx-forge: error: Could not read trained model "broken.json": ')).toBe(true);
+
+    const badPng = await run(['--train', 'not-a-png.png'], cwd);
+    expect(badPng.code).toBe(1);
+    expect(badPng.stderr.startsWith('vfx-forge: error: Could not read reference image "not-a-png.png": ')).toBe(true);
+
+    expect(readdirSync(cwd).sort()).toEqual([
+      'bad.json',
+      'broken.json',
+      'model.json',
+      'not-a-png.png',
+      'reference.png',
+    ]);
+  });
+
+  it('reports training errors through the JSON envelope', async () => {
+    const result = await run(['--train', 'missing.png', '--json'], freshDir());
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe('');
+    expect(parseJson<unknown>(result.stdout)).toEqual({
+      ok: false,
+      error: 'Reference image not found: "missing.png".',
+    });
   });
 });

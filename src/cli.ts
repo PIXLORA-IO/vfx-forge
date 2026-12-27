@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command, CommanderError } from 'commander';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   BUILTIN_PALETTE_NAMES,
@@ -11,6 +11,7 @@ import {
   type MetadataFormat,
 } from 'pixel-snap';
 import {
+  DEFAULT_TRAIN_NAME,
   EFFECT_NAMES,
   FACING_DIRECTIONS,
   MAX_COLORS,
@@ -18,29 +19,41 @@ import {
   MAX_RAMP_COLORS,
   MAX_SIZE,
   MAX_STRIKES,
+  MAX_TRAIN_EPOCHS,
   MIN_FRAMES,
   MIN_RAMP_COLORS,
   MIN_SIZE,
+  MIN_TRAIN_EPOCHS,
   SHOCKWAVE_SHAPES,
   SLASH_DIRECTIONS,
   VERSION,
   generateEffect,
+  generateTrainedEffect,
   isEffectName,
   listEffects,
   parseRampColors,
+  readPngFile,
   resolveEffectOptions,
+  trainEffectFromImage,
+  validateTrainedEffectModel,
 } from './index';
 import type {
   EffectDescriptor,
   EffectName,
   EffectOptions,
   FacingDirection,
+  GeneratedEffect,
   ManifestPalette,
   ManifestSettings,
+  PixelGrid,
   ShockwaveShape,
   SlashDirection,
+  TrainedEffectReference,
+  TrainedEffectStructure,
+  TrainingOptions,
 } from './index';
 import { writeEffectOutput } from './io/output';
+import type { WrittenEffect } from './io/output';
 
 export interface CliIO {
   writeStdout?: (chunk: string) => void;
@@ -56,7 +69,7 @@ export interface FrameOutputSummary {
 }
 
 export interface EffectOutputSummary {
-  effect: EffectName;
+  effect: string;
   outputDir: string;
   sheet: string;
   metadata: string;
@@ -85,6 +98,46 @@ export interface GenerateSummary {
   ok: true;
   command: 'generate';
   outputs: EffectOutputSummary[];
+}
+
+export interface TrainModelSummary {
+  /** Path to the saved training.json model. */
+  model: string;
+  name: string;
+  structure: TrainedEffectStructure;
+  size: number;
+  frames: number;
+  ramp: string[];
+  epochs: number;
+  seed: number;
+  colors: number;
+  initialLoss: number;
+  finalLoss: number;
+  score: number;
+  reference: TrainedEffectReference;
+}
+
+export interface TrainOutputSummary extends EffectOutputSummary {
+  training: TrainModelSummary;
+}
+
+export interface TrainSummary {
+  ok: true;
+  command: 'train';
+  outputs: TrainOutputSummary[];
+}
+
+export interface ModelOutputSummary extends EffectOutputSummary {
+  /** Path to the trained model JSON used for this output. */
+  model: string;
+  structure: TrainedEffectStructure;
+  score: number;
+}
+
+export interface ModelGenerateSummary {
+  ok: true;
+  command: 'generate';
+  outputs: ModelOutputSummary[];
 }
 
 export interface ListSummary {
@@ -117,6 +170,15 @@ interface CommandOptions {
   ramp?: string;
   pngs: boolean;
   gif: boolean;
+  train?: string;
+  trainName?: string;
+  trainEpochs?: string;
+  trainColors?: string;
+  trainFrameSize?: string;
+  trainFrames?: string;
+  trainColumns?: string;
+  trainRows?: string;
+  model?: string;
   json: boolean;
 }
 
@@ -278,6 +340,100 @@ function assertDirectoryTarget(directory: string, cwd: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// Self-training commands (--train / --model)
+// ---------------------------------------------------------------------------
+
+function parseTrainNameOption(raw: string): string {
+  const value = raw.trim().toLowerCase();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) || value.length > 48) {
+    throw new Error(
+      `Invalid --train-name "${raw}": expected a lowercase slug (a-z, 0-9, single hyphens, at most 48 characters).`,
+    );
+  }
+  return value;
+}
+
+function slugFromFileName(filePath: string): string {
+  const base = path.basename(filePath, path.extname(filePath));
+  const slug = base
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '');
+  return slug || DEFAULT_TRAIN_NAME;
+}
+
+function resolveReferenceImagePath(raw: string, cwd: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Invalid --train "": expected a path to a reference PNG image.');
+  }
+  const target = path.resolve(cwd, trimmed);
+  if (!existsSync(target) || !statSync(target).isFile()) {
+    throw new Error(`Reference image not found: "${trimmed}".`);
+  }
+  return target;
+}
+
+function resolveModelPath(raw: string, cwd: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Invalid --model "": expected a path to a trained model JSON file.');
+  }
+  const target = path.resolve(cwd, trimmed);
+  if (!existsSync(target) || !statSync(target).isFile()) {
+    throw new Error(`Trained model file not found: "${trimmed}".`);
+  }
+  return target;
+}
+
+function trainOnlyOptions(opts: CommandOptions): ReadonlyArray<[string, string | undefined]> {
+  return [
+    ['--train-name', opts.trainName],
+    ['--train-epochs', opts.trainEpochs],
+    ['--train-colors', opts.trainColors],
+    ['--train-frame-size', opts.trainFrameSize],
+    ['--train-frames', opts.trainFrames],
+    ['--train-columns', opts.trainColumns],
+    ['--train-rows', opts.trainRows],
+  ];
+}
+
+function assertNoTrainOnlyOptions(opts: CommandOptions): void {
+  for (const [flag, value] of trainOnlyOptions(opts)) {
+    if (value !== undefined) {
+      throw new Error(`${flag} requires --train.`);
+    }
+  }
+}
+
+function buildTrainingOptions(opts: CommandOptions, imagePath: string): TrainingOptions {
+  const options: TrainingOptions = {
+    name: opts.trainName === undefined ? slugFromFileName(imagePath) : parseTrainNameOption(opts.trainName),
+  };
+  if (opts.trainEpochs !== undefined) {
+    options.epochs = parseIntegerOption(opts.trainEpochs, '--train-epochs', MIN_TRAIN_EPOCHS, MAX_TRAIN_EPOCHS);
+  }
+  if (opts.trainColors !== undefined) {
+    options.colors = parseIntegerOption(opts.trainColors, '--train-colors', MIN_RAMP_COLORS, MAX_RAMP_COLORS);
+  }
+  if (opts.trainFrameSize !== undefined) {
+    options.frameSize = parseIntegerOption(opts.trainFrameSize, '--train-frame-size', 2);
+  }
+  if (opts.trainFrames !== undefined) {
+    options.frames = parseIntegerOption(opts.trainFrames, '--train-frames', MIN_FRAMES, MAX_FRAMES);
+  }
+  if (opts.trainColumns !== undefined) {
+    options.columns = parseIntegerOption(opts.trainColumns, '--train-columns', 1);
+  }
+  if (opts.trainRows !== undefined) {
+    options.rows = parseIntegerOption(opts.trainRows, '--train-rows', 1);
+  }
+  return options;
+}
+
+// ---------------------------------------------------------------------------
 // Generate command
 // ---------------------------------------------------------------------------
 
@@ -308,7 +464,76 @@ function buildEffectOptions(opts: CommandOptions, cwd: string): EffectOptions {
   return options;
 }
 
+function buildEffectOutputSummary(
+  effect: string,
+  outputDir: string,
+  result: GeneratedEffect<string>,
+  written: WrittenEffect,
+): EffectOutputSummary {
+  const frameSummaries: FrameOutputSummary[] = result.manifest.frames.map((frame) => ({
+    index: frame.index,
+    name: frame.name,
+    opaquePixels: frame.opaquePixels,
+    file: written.framesDir === null ? null : path.join(written.framesDir, `${frame.name}.png`),
+  }));
+  return {
+    effect,
+    outputDir,
+    sheet: written.sheet,
+    metadata: written.metadata,
+    manifest: written.manifest,
+    framesDir: written.framesDir,
+    preview: written.preview,
+    settings: result.manifest.settings,
+    palette: result.manifest.palette,
+    layout: {
+      width: result.info.sheetWidth,
+      height: result.info.sheetHeight,
+      columns: result.info.columns,
+      rows: result.info.rows,
+      cellWidth: result.info.width,
+      cellHeight: result.info.height,
+    },
+    frameDurationMs: result.info.frameDurationMs,
+    durationMs: result.info.durationMs,
+    count: result.info.count,
+    colors: result.info.colors,
+    peakFrame: result.info.peakFrame,
+    frames: frameSummaries,
+  };
+}
+
+function logEffectOutput(
+  ctx: RunContext,
+  effect: string,
+  outputDir: string,
+  result: GeneratedEffect<string>,
+  written: WrittenEffect,
+): void {
+  const paletteLabel =
+    result.manifest.palette === null
+      ? 'no palette lock'
+      : `palette ${result.manifest.palette.name} (${result.manifest.palette.colors.length} colors)`;
+  ctx.log(
+    `${effect} -> ${displayPath(outputDir, ctx.cwd)}: ${result.info.count} frame${result.info.count === 1 ? '' : 's'} ` +
+      `(${result.info.width}x${result.info.height} px, ${result.manifest.frameDurationMs} ms/frame, ` +
+      `${result.info.colors} colors, ${paletteLabel}, sheet ${result.info.sheetWidth}x${result.info.sheetHeight})`,
+  );
+  ctx.log(`Wrote ${displayPath(written.sheet, ctx.cwd)}`);
+  ctx.log(`Wrote ${displayPath(written.metadata, ctx.cwd)} (${result.manifest.metadata.format} metadata)`);
+  ctx.log(`Wrote ${displayPath(written.manifest, ctx.cwd)}`);
+  if (written.framesDir !== null) {
+    ctx.log(
+      `Wrote ${displayPath(written.framesDir, ctx.cwd)}${path.sep} (${result.info.count} frame${result.info.count === 1 ? '' : 's'})`,
+    );
+  }
+  if (written.preview !== null) {
+    ctx.log(`Wrote ${displayPath(written.preview, ctx.cwd)}`);
+  }
+}
+
 function runGenerate(rawEffects: string[], opts: CommandOptions, ctx: RunContext): GenerateSummary {
+  assertNoTrainOnlyOptions(opts);
   const effects: EffectName[] = [];
   for (const raw of rawEffects) {
     const name = parseEffectName(raw);
@@ -352,62 +577,121 @@ function runGenerate(rawEffects: string[], opts: CommandOptions, ctx: RunContext
       gif: Boolean(opts.gif),
     });
 
-    const frameSummaries: FrameOutputSummary[] = result.manifest.frames.map((frame) => ({
-      index: frame.index,
-      name: frame.name,
-      opaquePixels: frame.opaquePixels,
-      file: written.framesDir === null ? null : path.join(written.framesDir, `${frame.name}.png`),
-    }));
-
-    const paletteLabel =
-      result.manifest.palette === null
-        ? 'no palette lock'
-        : `palette ${result.manifest.palette.name} (${result.manifest.palette.colors.length} colors)`;
-    ctx.log(
-      `${job.effect} -> ${displayPath(job.outputDir, ctx.cwd)}: ${result.info.count} frame${result.info.count === 1 ? '' : 's'} ` +
-        `(${result.info.width}x${result.info.height} px, ${result.manifest.frameDurationMs} ms/frame, ` +
-        `${result.info.colors} colors, ${paletteLabel}, sheet ${result.info.sheetWidth}x${result.info.sheetHeight})`,
-    );
-    ctx.log(`Wrote ${displayPath(written.sheet, ctx.cwd)}`);
-    ctx.log(`Wrote ${displayPath(written.metadata, ctx.cwd)} (${result.manifest.metadata.format} metadata)`);
-    ctx.log(`Wrote ${displayPath(written.manifest, ctx.cwd)}`);
-    if (written.framesDir !== null) {
-      ctx.log(
-        `Wrote ${displayPath(written.framesDir, ctx.cwd)}${path.sep} (${result.info.count} frame${result.info.count === 1 ? '' : 's'})`,
-      );
-    }
-    if (written.preview !== null) {
-      ctx.log(`Wrote ${displayPath(written.preview, ctx.cwd)}`);
-    }
-
-    outputs.push({
-      effect: job.effect,
-      outputDir: job.outputDir,
-      sheet: written.sheet,
-      metadata: written.metadata,
-      manifest: written.manifest,
-      framesDir: written.framesDir,
-      preview: written.preview,
-      settings: result.manifest.settings,
-      palette: result.manifest.palette,
-      layout: {
-        width: result.info.sheetWidth,
-        height: result.info.sheetHeight,
-        columns: result.info.columns,
-        rows: result.info.rows,
-        cellWidth: result.info.width,
-        cellHeight: result.info.height,
-      },
-      frameDurationMs: result.info.frameDurationMs,
-      durationMs: result.info.durationMs,
-      count: result.info.count,
-      colors: result.info.colors,
-      peakFrame: result.info.peakFrame,
-      frames: frameSummaries,
-    });
+    logEffectOutput(ctx, job.effect, job.outputDir, result, written);
+    outputs.push(buildEffectOutputSummary(job.effect, job.outputDir, result, written));
   }
 
   return { ok: true, command: 'generate', outputs };
+}
+
+function runTrain(opts: CommandOptions, ctx: RunContext): TrainSummary {
+  const imagePath = resolveReferenceImagePath(opts.train as string, ctx.cwd);
+  const trainingOptions = buildTrainingOptions(opts, imagePath);
+  const effectOptions = buildEffectOptions(opts, ctx.cwd);
+  let image: PixelGrid;
+  try {
+    image = readPngFile(imagePath);
+  } catch (error) {
+    throw new Error(`Could not read reference image "${opts.train as string}": ${errorMessage(error)}`);
+  }
+  const model = trainEffectFromImage(image, trainingOptions);
+  const result = generateTrainedEffect(model, effectOptions);
+  const outputDir =
+    opts.output === undefined
+      ? path.join(ctx.cwd, `${model.name}-${result.manifest.settings.seed}`)
+      : resolveOutputDirectory(opts.output, ctx.cwd);
+  assertDirectoryTarget(outputDir, ctx.cwd);
+  const written = writeEffectOutput(result, outputDir, {
+    pngs: Boolean(opts.pngs),
+    gif: Boolean(opts.gif),
+  });
+  const modelPath = path.join(outputDir, 'training.json');
+  writeFileSync(modelPath, `${JSON.stringify(model, null, 2)}\n`, 'utf8');
+
+  const reference = model.training.reference;
+  ctx.log(
+    `trained ${model.name} from ${displayPath(imagePath, ctx.cwd)}: ${model.structure} structure, ` +
+      `${model.training.epochs} epoch${model.training.epochs === 1 ? '' : 's'}, ` +
+      `loss ${model.training.initialLoss.toFixed(4)} -> ${model.training.finalLoss.toFixed(4)}, ` +
+      `score ${model.training.score.toFixed(4)}, ${model.ramp.length} colors, ` +
+      `reference ${reference.frames} frame${reference.frames === 1 ? '' : 's'} (${reference.layout})`,
+  );
+  logEffectOutput(ctx, model.name, outputDir, result, written);
+  ctx.log(`Wrote ${displayPath(modelPath, ctx.cwd)}`);
+
+  const summary: TrainOutputSummary = {
+    ...buildEffectOutputSummary(model.name, outputDir, result, written),
+    training: {
+      model: modelPath,
+      name: model.name,
+      structure: model.structure,
+      size: model.size,
+      frames: model.frames,
+      ramp: [...model.ramp],
+      epochs: model.training.epochs,
+      seed: model.training.seed,
+      colors: model.training.colors,
+      initialLoss: model.training.initialLoss,
+      finalLoss: model.training.finalLoss,
+      score: model.training.score,
+      reference: { ...reference },
+    },
+  };
+  return { ok: true, command: 'train', outputs: [summary] };
+}
+
+function runModel(opts: CommandOptions, ctx: RunContext): ModelGenerateSummary {
+  const modelPath = resolveModelPath(opts.model as string, ctx.cwd);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(modelPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`Could not read trained model "${opts.model as string}": ${errorMessage(error)}`);
+  }
+  const model = validateTrainedEffectModel(parsed);
+  const effectOptions = buildEffectOptions(opts, ctx.cwd);
+  const result = generateTrainedEffect(model, effectOptions);
+  const outputDir =
+    opts.output === undefined
+      ? path.join(ctx.cwd, `${model.name}-${result.manifest.settings.seed}`)
+      : resolveOutputDirectory(opts.output, ctx.cwd);
+  assertDirectoryTarget(outputDir, ctx.cwd);
+  const written = writeEffectOutput(result, outputDir, {
+    pngs: Boolean(opts.pngs),
+    gif: Boolean(opts.gif),
+  });
+  logEffectOutput(ctx, model.name, outputDir, result, written);
+  return {
+    ok: true,
+    command: 'generate',
+    outputs: [
+      {
+        ...buildEffectOutputSummary(model.name, outputDir, result, written),
+        model: modelPath,
+        structure: model.structure,
+        score: model.training.score,
+      },
+    ],
+  };
+}
+
+function runTrained(
+  rawEffects: string[],
+  opts: CommandOptions,
+  ctx: RunContext,
+): TrainSummary | ModelGenerateSummary {
+  if (opts.train !== undefined && opts.model !== undefined) {
+    throw new Error('Specify either --train or --model, not both.');
+  }
+  const flag = opts.train !== undefined ? '--train' : '--model';
+  if (rawEffects.length > 0) {
+    throw new Error(`Effect names cannot be combined with ${flag}.`);
+  }
+  if (opts.model !== undefined) {
+    assertNoTrainOnlyOptions(opts);
+    return runModel(opts, ctx);
+  }
+  return runTrain(opts, ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -458,6 +742,21 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
     )
     .option('--pngs', 'also write each final frame to frames/<name>.png', false)
     .option('--gif', 'also write an animated preview.gif at the effect fps', false)
+    .option(
+      '--train <image.png>',
+      'self-train an effect from a reference PNG (single frame, strip, grid, or gutter layout) and write training.json next to the output',
+    )
+    .option('--train-name <slug>', 'slug for the trained effect (default: derived from the image file name)')
+    .option('--train-epochs <n>', `optimization epochs for --train, ${MIN_TRAIN_EPOCHS}-${MAX_TRAIN_EPOCHS} (default 8)`)
+    .option(
+      '--train-colors <n>',
+      `maximum colors in the learned ramp for --train, ${MIN_RAMP_COLORS}-${MAX_RAMP_COLORS} (default 8)`,
+    )
+    .option('--train-frame-size <n>', 'explicit square reference cell edge in pixels for --train')
+    .option('--train-frames <n>', `number of reference frames to read for --train, ${MIN_FRAMES}-${MAX_FRAMES}`)
+    .option('--train-columns <n>', 'reference sheet grid columns for --train')
+    .option('--train-rows <n>', 'reference sheet grid rows for --train')
+    .option('--model <training.json>', 'generate an effect from a saved self-trained model JSON')
     .option('--json', 'print a machine-readable JSON summary to stdout', false)
     .configureOutput({ writeOut, writeErr })
     .addHelpText(
@@ -499,6 +798,11 @@ Examples:
   $ vfx-forge fireball --facing left --flip-x --ramp "#ffffff,#ffea80,#ff5c1a,#3a1010"
   $ vfx-forge slash --flip-y --palette pico8 --gif --pngs
 
+  # Self-train an effect from your own reference PNG, then regenerate it from the saved model
+  $ vfx-forge --train ./reference.png --train-epochs 12 --palette pico8 --gif
+  $ vfx-forge --train ./sheet.png --train-frames 8 --train-name fire-burst -o ./trained
+  $ vfx-forge --model ./trained/fire-burst-1/training.json --size 48 --scale 2 --gif
+
   # List the built-in effects
   $ vfx-forge --list
 
@@ -513,6 +817,21 @@ Post-processing options (all effects, including custom renderers):
   --flip-x / --flip-y             mirror every frame horizontally / vertically
   --ramp <colors>                 custom hot-to-cool ramp, ${MIN_RAMP_COLORS}-${MAX_RAMP_COLORS} comma-separated hex colors; replaces the effect's primary ramp
   --gif                           also write preview.gif animated at the effect fps
+
+Training options (--train / --model):
+  --train <image.png>             self-train an effect from a reference PNG and write training.json beside the output
+  --train-name <slug>             name of the trained effect (default: derived from the image file name)
+  --train-epochs <1-32>           optimization epochs (default 8)
+  --train-colors <2-64>           maximum colors in the learned hot-to-cool ramp (default 8)
+  --train-frame-size <n>          explicit square reference cell edge in pixels
+  --train-frames <1-64>           number of reference frames to read
+  --train-columns <n>             reference sheet grid columns
+  --train-rows <n>                reference sheet grid rows
+  --model <training.json>         generate the effect from a saved trained model JSON
+
+Training writes training.json beside sheet.png and manifest.json, and every generation option
+(--size, --frames, --seed, --palette, --colors, --scale, --outline, --flip-x, --flip-y, --ramp, --gif, --pngs)
+applies to trained effects too.
 
 Without -o, a single effect writes to ./<effect>-<seed>/ in the current directory.`,
     )
@@ -537,7 +856,10 @@ Without -o, a single effect writes to ./<effect>-<seed>/ in the current director
       const log = (message: string): void => {
         if (!opts.json) writeOut(`${message}\n`);
       };
-      const summary = runGenerate(rawEffects, opts, { cwd, log });
+      const summary =
+        opts.train !== undefined || opts.model !== undefined
+          ? runTrained(rawEffects, opts, { cwd, log })
+          : runGenerate(rawEffects, opts, { cwd, log });
       if (opts.json) {
         writeOut(`${JSON.stringify(summary, null, 2)}\n`);
       }

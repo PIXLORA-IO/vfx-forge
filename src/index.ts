@@ -80,6 +80,29 @@ export {
   renderCustomEffect,
 } from './core/custom';
 export type { CustomEffectDefinition } from './core/custom';
+export {
+  DEFAULT_TRAIN_COLORS,
+  DEFAULT_TRAIN_EPOCHS,
+  DEFAULT_TRAIN_NAME,
+  MAX_TRAIN_EPOCHS,
+  MIN_TRAIN_EPOCHS,
+  TRAINED_MODEL_VERSION,
+  TRAIN_ALPHA_THRESHOLD,
+  generateTrainedEffect,
+  renderTrainedEffect,
+  trainEffectFromImage,
+  validateTrainedEffectModel,
+} from './core/train';
+export type {
+  TrainedEffectLayout,
+  TrainedEffectModel,
+  TrainedEffectParams,
+  TrainedEffectReference,
+  TrainedEffectStructure,
+  TrainedModelTraining,
+  TrainingHistoryEntry,
+  TrainingOptions,
+} from './core/train';
 export { writeEffectOutput } from './io/output';
 export type { WriteEffectOptions, WrittenEffect } from './io/output';
 export { encodeGif } from './io/gif';

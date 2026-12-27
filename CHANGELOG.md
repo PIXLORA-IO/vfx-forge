@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-27
+
+### Added
+
+- **Self-training from a reference image** — vfx-forge can now fit a procedural effect to a user-supplied PNG:
+  - `trainEffectFromImage(image, options?)` analyzes a reference `PixelGrid` — a single frame, horizontal/vertical strip, square grid, or gutter-separated sheet — and returns a deeply frozen `TrainedEffectModel`: a learned hot-to-cool ramp (2–64 colors, luminance-ordered, exact colors or one shared Median-Cut palette), `structure` (`burst`, `ring`, `plume`, `cone`, or `static`), 18 normalized emitter parameters, and `training` diagnostics (`epochs`, `seed`, `colors`, `alphaThreshold`, `initialLoss`, `finalLoss`, `score`, `history`, `reference`).
+  - Layout inference: explicit `frameSize` → `columns`/`rows` hints → `frames` hint → gutter-separated sheet → square single frame → strip; ambiguous images throw a `RangeError` asking for hints. Reference cells are resampled to an 8–128 px working size; up to 64 frames.
+  - Deterministic multi-start training: every motion structure (`burst`, `ring`, `plume`, `cone`, `static`) gets a starting guess derived from reference statistics; all five are scored with a combined mask loss (IoU, coverage, centroid, 8-bin radial histogram, RMS radius) and the lowest-loss candidate is refined by coordinate descent (`train-optimizer.ts`), re-evaluating the rounded parameters at the end of every epoch so `history` is non-increasing and `score = 1 / (1 + finalLoss)`.
+  - `renderTrainedEffect(model, options?)` and `generateTrainedEffect(model, options?)` render trained models through the existing render → post-process → palette lock → upscale → pack → metadata → manifest pipeline at any size, frame count, seed, palette, scale, outline, flip, ramp, or metadata format; `validateTrainedEffectModel(input)` validates and normalizes saved JSON (`training.json`).
+  - New exports and constants: `trainEffectFromImage`, `validateTrainedEffectModel`, `renderTrainedEffect`, `generateTrainedEffect`, `TRAINED_MODEL_VERSION` (`1`), `DEFAULT_TRAIN_EPOCHS` (`8`), `MIN_TRAIN_EPOCHS` (`1`), `MAX_TRAIN_EPOCHS` (`32`), `DEFAULT_TRAIN_COLORS` (`8`), `DEFAULT_TRAIN_NAME` (`'trained'`), `TRAIN_ALPHA_THRESHOLD` (`128`), plus types `TrainedEffectModel`, `TrainedEffectParams`, `TrainedEffectStructure`, `TrainedEffectLayout`, `TrainedEffectReference`, `TrainedModelTraining`, `TrainingHistoryEntry`, and `TrainingOptions`.
+- **CLI `--train <image.png>` / `--model <training.json>`** — self-train and regenerate from the command line with `--train-name`, `--train-epochs`, `--train-colors`, `--train-frame-size`, `--train-frames`, `--train-columns`, and `--train-rows`. `--train` writes `training.json` beside `sheet.png` and `manifest.json`, logs a training summary line, and honors every generation option; `--model` regenerates from a saved model. `--json` gains `command: "train"` summaries with a `training` block (`model`, `name`, `structure`, `size`, `frames`, `ramp`, `epochs`, `seed`, `colors`, `initialLoss`, `finalLoss`, `score`, `reference`) and `model`/`structure`/`score` on `--model` outputs.
+
+### Changed
+
+- New core modules: `src/core/train.ts`, `src/core/train-reference.ts`, `src/core/train-optimizer.ts`, and `src/core/trained-render.ts`.
+- `README.md`: self-training quick-start examples, feature bullet, CLI option rows, output/log/error reference, `--train` JSON summary example, a "Self-training from a reference image" library guide (layout inference, learned ramp, model fit, model shape, generation, options table), and updated API reference and test counts.
+- `CONTRIBUTING.md`: project layout, deterministic-core guideline, test notes, and release tag example updated for self-training.
+- Bumped version to `1.4.0` (`package.json`, `src/version.ts`).
+- Test suite grew from 272 to 321 tests across 9 suites (new `test/train.test.ts` with 40 tests, plus CLI coverage for `--train` and `--model`).
+
 ## [1.3.0] - 2026-12-26
 
 ### Added
@@ -73,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "New effect request" GitHub issue template and the CONTRIBUTING guide.
 - 195 tests across 6 suites.
 
-[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.4.0
 [1.3.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.3.0
 [1.2.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.2.0
 [1.1.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.1.0

@@ -39,6 +39,10 @@ src/
     ├── pipeline.ts       Full pipeline (render, post-process, palette lock, upscale, pack, metadata, manifest)
     ├── postprocess.ts    Outline and mirror post-processing (flipHorizontal, flipVertical, postProcessFrames)
     ├── custom.ts         defineEffect, renderCustomEffect, generateCustomEffect for user-defined effects
+    ├── train.ts          trainEffectFromImage, validateTrainedEffectModel, renderTrainedEffect, generateTrainedEffect
+    ├── train-reference.ts  Reference layout inference, ramp learning, structure analysis, starting candidates
+    ├── train-optimizer.ts  Mask statistics, combined loss, coordinate-descent optimizer
+    ├── trained-render.ts   Trained particle-emitter renderer, parameter specs, and bounds
     ├── render.ts         Maps effect names to renderers
     ├── rng.ts            Seeded mulberry32 RNG, stateless hash, seed mixing
     ├── draw.ts           Canvas, pixel, line, circle, and polygon primitives
@@ -63,7 +67,7 @@ src/
         ├── firewall.ts   Row of flame tongues flaring up across the ground
         ├── flame-breath.ts  Directional cone of fire blasted from a white-hot mouth
         └── themed/       Shared themed form renderers (one file per form, plus shared.ts helpers)
-test/                     Vitest suites (helpers, rng, draw, effects, pipeline, custom, postprocess, gif, CLI)
+test/                     Vitest suites (helpers, rng, draw, effects, pipeline, custom, postprocess, gif, train, CLI)
 assets/                   README logo and demo images
 ```
 
@@ -72,7 +76,7 @@ assets/                   README logo and demo images
 - **Strict TypeScript.** Avoid `any`; prefer explicit types and existing type guards.
 - **Minimal dependencies.** Runtime dependencies are intentionally limited to `commander` and `pixel-snap`. `pixel-snap` is consumed from npm as `^1.1.0`; bump that range and re-run `npm install` to update `package-lock.json` when upgrading it. Open an issue before proposing a new dependency.
 - **Pure JavaScript only.** Rendering, PNG processing, and GIF encoding must stay portable across Windows, macOS, and Linux without native modules or `node-gyp`.
-- **Deterministic, offline core.** Functions in `src/core/` must not make network calls, use AI services, read environment-specific state, or mutate their inputs. Every effect must be a pure function of its resolved options and seed — never use `Math.random()`, `Date`, or wall-clock timing.
+- **Deterministic, offline core.** Functions in `src/core/` must not make network calls, use AI services, read environment-specific state, or mutate their inputs. Every effect must be a pure function of its resolved options and seed — never use `Math.random()`, `Date`, or wall-clock timing. Self-training follows the same rule: reference analysis, candidate scoring, and the optimizer are deterministic and seeded, so the same image and options always produce the same model.
 - **No I/O in the core.** Core functions operate on in-memory `PixelGrid` values; logging, directory creation, and file output belong in `src/cli.ts` and `src/io/output.ts`. `src/io/gif.ts` encodes in memory and returns bytes, so it never touches the filesystem.
 - **Prefer `pixel-snap` for pixel plumbing.** Palette loading (including `.hex`, `.gpl`, and `.pal` files), quantization, Median-Cut, nearest-neighbor upscaling, sheet packing, metadata, outline expansion (`addOutline`), and PNG I/O come from `pixel-snap`; prefer those exports over re-implementing them here. Add small local helpers to `src/core/draw.ts` or `src/core/math.ts` only when they are effect-specific.
 - **Keep the effect contract explicit.** Each renderer receives a `RenderContext` and returns exactly `frames` square `size × size` canvases; frame time comes from `frameTime(index, frames)`. New per-effect parameters must be validated in `src/core/options.ts` for every effect (including effects that ignore them), surfaced in `EFFECT_DESCRIPTORS`, wired through the CLI, and documented.
@@ -107,7 +111,7 @@ Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull
 - Tests use **Vitest** and run entirely in-memory or in temporary directories created per test.
 - Do not add binary fixtures, network access, or tests that depend on wall-clock timing. The demo images in `assets/` are for documentation only.
 - Cover normal behavior, edge cases, and invalid input. Most validation errors are `RangeError` or `TypeError`.
-- Effect tests assert invariants across seeds and sizes (frame count, dimensions, non-empty frames, fade-out, palette lock, determinism); pipeline tests assert exact manifests, metadata, and packing output; post-processing and GIF tests (`test/postprocess.test.ts`, `test/gif.test.ts`) verify outlines, flips, custom ramps, and GIF decoding with the in-repo decoder helper (`test/gif-decode.ts`); CLI tests drive `runCli` in-process with captured streams and per-test temp directories, so no child processes are spawned and the suite runs identically on every OS.
+- Effect tests assert invariants across seeds and sizes (frame count, dimensions, non-empty frames, fade-out, palette lock, determinism); pipeline tests assert exact manifests, metadata, and packing output; post-processing and GIF tests (`test/postprocess.test.ts`, `test/gif.test.ts`) verify outlines, flips, custom ramps, and GIF decoding with the in-repo decoder helper (`test/gif-decode.ts`); `test/train.test.ts` covers layout inference, ramp learning, training fit quality, model validation, rendering, and `generateTrainedEffect`; CLI tests drive `runCli` in-process with captured streams and per-test temp directories (including `--train` / `--model`), so no child processes are spawned and the suite runs identically on every OS.
 - When intentionally changing an effect's look, update the deterministic expectations deliberately and include a seed and option set that reproduces the result in the pull request.
 - Run `npm test` and `npm run typecheck` before opening a pull request.
 
@@ -131,8 +135,8 @@ Releases are published to npm from GitHub Actions by the `Publish` workflow (`.g
 4. Commit the release, then tag it and push the tag:
 
    ```bash
-   git tag -a v1.3.0 -m "vfx-forge 1.3.0"
-   git push origin v1.3.0
+   git tag -a v1.4.0 -m "vfx-forge 1.4.0"
+   git push origin v1.4.0
    ```
 
 5. The tag push triggers the `Publish` workflow: it checks that the tag matches `package.json`, installs dependencies, upgrades the runner's npm (Trusted Publishing needs npm `>= 11.5.1`), then runs `npm publish --provenance --access public` (`prepublishOnly` runs typecheck and tests, and `prepare` builds once).
