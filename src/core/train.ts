@@ -18,6 +18,7 @@ import type { LossContext, MaskStats, TrainingHistoryEntry } from './train-optim
 import {
   analyzeReference,
   initialParamCandidates,
+  keyUniformBackground,
   learnRamp,
   splitReferenceFrames,
 } from './train-reference';
@@ -47,11 +48,11 @@ export const DEFAULT_TRAIN_NAME = 'trained';
 /** Alpha cutoff that separates opaque reference pixels from transparent ones. */
 export const TRAIN_ALPHA_THRESHOLD = 128;
 /** Format version written into every trained model. */
-export const TRAINED_MODEL_VERSION = 1;
+export const TRAINED_MODEL_VERSION = 2;
 
 const MAX_TRAIN_NAME_LENGTH = 48;
 const TRAIN_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const STRUCTURES: readonly TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'static'];
+const STRUCTURES: readonly TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'slash', 'static'];
 const LAYOUTS: readonly TrainedEffectLayout[] = ['single', 'strip', 'grid', 'gutters', 'explicit'];
 
 /** Options for `trainEffectFromImage`. */
@@ -74,6 +75,8 @@ export interface TrainingOptions {
   alphaThreshold?: number;
   /** Seed used while fitting; generating with the same seed reproduces the fitted frames. Defaults to 1. */
   seed?: number;
+  /** Key out a uniform opaque background detected from the image border before training. Defaults to true. */
+  keyBackground?: boolean;
 }
 
 export interface TrainedModelTraining {
@@ -81,6 +84,8 @@ export interface TrainedModelTraining {
   seed: number;
   colors: number;
   alphaThreshold: number;
+  /** Background color keyed out of the reference as #rrggbb, or null when no key was applied. */
+  backgroundKey: string | null;
   /** Loss of the initial guess (history epoch 0). */
   initialLoss: number;
   /** Loss of the final parameters (the last history entry). */
@@ -99,8 +104,8 @@ export interface TrainedModelTraining {
  * option (size, frames, seed, palette, scale, outline, GIF, ...).
  */
 export interface TrainedEffectModel {
-  /** Model format version (currently 1). */
-  version: 1;
+  /** Model format version (currently 2). */
+  version: 2;
   name: string;
   /** Default square canvas edge in pixels (8-128), taken from the reference cell size. */
   size: number;
@@ -154,11 +159,17 @@ interface NormalizedTrainingOptions {
   colors: number;
   alphaThreshold: number;
   seed: number;
+  keyBackground: boolean;
 }
 
 function normalizeTrainingOptions(options: TrainingOptions): NormalizedTrainingOptions {
   if (!isPlainObject(options)) {
     throw new TypeError('Training options must be an object.');
+  }
+  const typed: TrainingOptions = options;
+  const keyBackground = typed.keyBackground;
+  if (keyBackground !== undefined && typeof keyBackground !== 'boolean') {
+    throw new TypeError(`keyBackground must be a boolean (received ${String(keyBackground)}).`);
   }
   const normalized: NormalizedTrainingOptions = {
     name: options.name === undefined ? DEFAULT_TRAIN_NAME : assertSlug(options.name),
@@ -178,6 +189,7 @@ function normalizeTrainingOptions(options: TrainingOptions): NormalizedTrainingO
       options.seed === undefined
         ? DEFAULT_SEED
         : assertTrainingInteger(options.seed, 'seed', 0, 0xffffffff),
+    keyBackground: keyBackground ?? true,
   };
   if (options.frameSize !== undefined) {
     normalized.frameSize = assertTrainingMinInteger(options.frameSize, 'frameSize', 2);
@@ -247,16 +259,19 @@ function freezeModel(model: TrainedEffectModel): TrainedEffectModel {
 }
 
 /**
- * Self-trains a procedural particle-emitter effect from a reference image.
+ * Self-trains a procedural effect from a reference image.
  *
- * The image is cut into square frames (explicit `frameSize` / `frames` /
- * `columns` / `rows` hints win; otherwise transparent-gutter grids, strips,
- * and single square frames are inferred), the color ramp is learned from the
- * opaque pixels (hot to cool), and a deterministic coordinate-descent loop
- * fits the emitter parameters over `epochs` epochs to minimize a shape loss
- * (mask IoU, coverage, centroid, radial histogram, RMS radius). Everything is
- * offline and deterministic: the same image and options always produce the
- * same model.
+ * Unless the image already has transparency, a uniform opaque background
+ * (detected from the border ring) is keyed out first. The image is cut into
+ * square frames (explicit `frameSize` / `frames` / `columns` / `rows` hints
+ * win; otherwise transparent-gutter grids, strips, and single square frames
+ * are inferred), the color ramp is learned from the opaque pixels (hot to
+ * cool), and a deterministic coordinate-descent loop fits the effect
+ * parameters over `epochs` epochs to minimize a shape loss (mask IoU,
+ * coverage, centroid, radial histogram, RMS radius). The effect is either a
+ * particle emitter (burst, ring, plume, cone, static) or a crescent slash
+ * blade swept around a fitted arc. Everything is offline and deterministic:
+ * the same image and options always produce the same model.
  */
 export function trainEffectFromImage(
   image: PixelGrid,
@@ -267,8 +282,11 @@ export function trainEffectFromImage(
   if (countOpaqueAt(source, opts.alphaThreshold) === 0) {
     throw new RangeError(`Reference image has no opaque pixels at alpha >= ${opts.alphaThreshold}.`);
   }
+  const keyed = opts.keyBackground
+    ? keyUniformBackground(source, opts.alphaThreshold)
+    : { image: source, backgroundKey: null };
 
-  const split = splitReferenceFrames(source, {
+  const split = splitReferenceFrames(keyed.image, {
     frameSize: opts.frameSize,
     frames: opts.frames,
     columns: opts.columns,
@@ -313,6 +331,7 @@ export function trainEffectFromImage(
       seed: opts.seed,
       colors: opts.colors,
       alphaThreshold: opts.alphaThreshold,
+      backgroundKey: keyed.backgroundKey,
       initialLoss,
       finalLoss,
       score: 1 / (1 + finalLoss),
@@ -433,6 +452,22 @@ function validateModelReference(value: unknown, frames: number): TrainedEffectRe
   };
 }
 
+function validateModelBackgroundKey(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string') {
+    throw new TypeError(
+      `Trained model training.backgroundKey must be a hex color string or null (received ${String(value)}).`,
+    );
+  }
+  try {
+    return formatHexColor(parseHexColor(value));
+  } catch {
+    throw new Error(
+      `Trained model training.backgroundKey must be a hex color like #010101 (received "${value}").`,
+    );
+  }
+}
+
 function validateModelTraining(value: unknown, frames: number): TrainedModelTraining {
   if (!isPlainObject(value)) {
     throw new TypeError('Trained model training must be an object.');
@@ -460,6 +495,7 @@ function validateModelTraining(value: unknown, frames: number): TrainedModelTrai
     seed: assertModelInteger(value.seed, 'training.seed', 0, 0xffffffff),
     colors: assertModelInteger(value.colors, 'training.colors', MIN_RAMP_COLORS, MAX_RAMP_COLORS),
     alphaThreshold: assertModelInteger(value.alphaThreshold, 'training.alphaThreshold', 0, 255),
+    backgroundKey: validateModelBackgroundKey(value.backgroundKey),
     initialLoss: assertModelLoss(value.initialLoss, 'training.initialLoss'),
     finalLoss: assertModelLoss(value.finalLoss, 'training.finalLoss'),
     score,
@@ -471,8 +507,8 @@ function validateModelTraining(value: unknown, frames: number): TrainedModelTrai
 /**
  * Validates a trained model (for example parsed from a saved
  * `training.json`) and returns a frozen, normalized copy. Ramp colors are
- * lowercased, parameters are checked against the emitter bounds, and
- * `version` must be 1.
+ * lowercased, parameters are checked against the render bounds, and
+ * `version` must be 2.
  */
 export function validateTrainedEffectModel(input: unknown): TrainedEffectModel {
   if (!isPlainObject(input)) {

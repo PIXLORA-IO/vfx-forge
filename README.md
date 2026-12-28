@@ -7,7 +7,7 @@
 <p align="center">
   An open-source CLI and TypeScript library from <a href="https://pixlora.io.vn">PIXLORA</a>.<br />
   Generate explosions, fireballs, flame breath, firewalls, muzzle flashes, energy beams, flames, shockwaves, slashes, lightning bolts, smoke puffs, healing sparkles, and 320 themed effects (fire, ice, storm, arcane, shadow, and more) as deterministic, frame-by-frame pixel-art sprite sheets with engine-ready metadata — in one offline pass.<br />
-  Have your own art? Point `--train` at a reference PNG and vfx-forge fits a procedural emitter model and color ramp to it, offline and deterministically.<br />
+  Have your own art? Point `--train` at a reference PNG and vfx-forge keys out a uniform opaque background, fits a procedural effect model and color ramp to it, offline and deterministically.<br />
   Pure JavaScript. Zero native dependencies. No external AI APIs.
 </p>
 
@@ -92,9 +92,11 @@ npx vfx-forge explosion --outline "#1a0d1f" --gif
 npx vfx-forge fireball --facing left --flip-x --ramp "#ffffff,#ffea80,#ff5c1a,#3a1010"
 npx vfx-forge slash --flip-y --palette pico8 --gif --pngs
 
-# Self-training: fit an effect to your own reference PNG (single frame, strip, grid, or sheet)
+# Self-training: fit an effect to your own reference PNG (single frame, strip, grid, or sheet).
+# A uniform opaque background is keyed out automatically; slashes fit a swept crescent arc.
 npx vfx-forge --train ./spark_strip.png --train-epochs 8 --palette pico8 --gif
 npx vfx-forge --train ./burst_grid.png --train-frames 6 --train-columns 3 --train-name my-burst
+npx vfx-forge --train ./slash_frame.png --frames 6 --palette pico8 --gif
 npx vfx-forge --model ./my-burst-1/training.json --size 48 --scale 2 --gif
 
 # Several effects at once -> ./vfx-out/<effect>-<seed>/
@@ -254,7 +256,7 @@ Themed renderer notes:
 - **Canonical ramps** — every effect draws with fixed hot-to-cool color ramps, one per theme (`FIRE_RAMP`, `ICE_RAMP`, `ARCANE_RAMP`, …; `THEME_RAMPS` maps theme names to ramps); with no palette lock the output keeps those canonical colors, and `ramp` replaces the effect's primary ramp with 2–64 custom hex colors.
 - **Per-effect parameters** — `direction` for `slash`, `beam`, `trail`, and their themed variants; `facing` for `muzzle-flash`, `fireball`, and `flame-breath`; `shape` for `shockwave` and themed `wave`; `strikes` for `lightning` and themed `chain`. Every option is validated up front, including per-effect options that the selected effect does not use.
 - **Custom effects** — `defineEffect` + `generateCustomEffect` run your own deterministic `render(ctx)` through the same palette lock, upscale, packing, metadata, and manifest pipeline as the built-in effects; authoring helpers (`frameTime`, `dither`, RNG, math, drawing, ramps) are exported.
-- **Self-training from a reference image** — `--train <image.png>` (or `trainEffectFromImage`) learns a procedural particle-emitter model and hot-to-cool color ramp from your own pixel art — a single frame, horizontal/vertical strip, square grid, or gutter-separated sheet — by deterministic multi-start coordinate descent. The fitted model is saved as `training.json` and regenerates through the full pipeline (`--model`, `generateTrainedEffect`) at any size, frame count, seed, palette, scale, or post-processing option; the learned structure (`burst`, `ring`, `plume`, `cone`, or `static`), loss curve, and fit score are recorded in the model.
+- **Self-training from a reference image** — `--train <image.png>` (or `trainEffectFromImage`) learns a procedural effect model and hot-to-cool color ramp from your own pixel art — a single frame, horizontal/vertical strip, square grid, or gutter-separated sheet — by deterministic multi-start coordinate descent. A uniform opaque background detected along the image border is keyed out automatically before fitting. The fitted model is saved as `training.json` and regenerates through the full pipeline (`--model`, `generateTrainedEffect`) at any size, frame count, seed, palette, scale, or post-processing option; the learned structure (`burst`, `ring`, `plume`, `cone`, `slash`, or `static`), loss curve, keyed background, and fit score are recorded in the model.
 - **Engine-ready packing** — uniform grid packing with `--columns`, `--padding`, per-frame durations from `--fps`, frame names `<effect>_<index>`, and Phaser, Godot, Aseprite, or Unity metadata branded with `vfx-forge`.
 - **Per-frame PNGs** — `--pngs` writes every final frame to `frames/<name>.png`.
 - **Animated GIF preview** — `--gif` also writes `preview.gif`, a looping GIF89a animation at the effect's `fps` with transparency and disposal handling, encoded in pure JavaScript by `encodeGif` (zero native dependencies).
@@ -433,7 +435,7 @@ wind-shield     default  6 frames  Wind shield: protective dome barrier that shi
 | `--flip-y` | off | Mirror every frame vertically (applies to every effect). |
 | `--ramp <colors>` | — | Custom hot-to-cool ramp of 2–64 comma-separated hex colors (e.g. `"#ffffff,#ffea80,#ff5c1a,#3a1010"`), replacing the effect's primary ramp. |
 | `--gif` | off | Also write `preview.gif`, an animated GIF89a preview at the effect's `fps`. |
-| `--train <image.png>` | — | Self-train an effect from a reference PNG (single frame, strip, grid, or gutter layout) and write `training.json` beside the output. Cannot be combined with effect names or `--model`. |
+| `--train <image.png>` | — | Self-train an effect from a reference PNG (single frame, strip, grid, or gutter layout); a uniform opaque background is keyed out, and `training.json` is written beside the output. Cannot be combined with effect names or `--model`. |
 | `--train-name <slug>` | from file name | Lowercase slug for the trained effect (`a-z`, `0-9`, single hyphens, at most 48 characters). Defaults to the reference file name, slugified (`My_Burst.PNG` → `my-burst`, fallback `trained`). |
 | `--train-epochs <n>` | `8` | Optimization epochs for `--train` (`1`–`32`). |
 | `--train-colors <n>` | `8` | Maximum colors in the learned hot-to-cool ramp (`2`–`64`). |
@@ -469,7 +471,7 @@ wind-shield     default  6 frames  Wind shield: protective dome barrier that shi
 - `manifest.json` — generator, effect, resolved settings, palette, sheet layout, timing, and frames.
 - `frames/<name>.png` — one PNG per final frame, with `--pngs`.
 - `preview.gif` — an animated GIF89a preview at the effect's `fps`, with `--gif`.
-- `training.json` — the self-trained model (reference layout, learned ramp, fitted parameters, loss history, fit score), with `--train`.
+- `training.json` — the self-trained model (reference layout, keyed background, learned ramp, fitted parameters, loss history, fit score), with `--train`.
 
 Existing files in the target directory are overwritten.
 
@@ -508,6 +510,8 @@ With `--pngs`, one more line is logged: `Wrote out\frames\ (8 frames)` (the path
   Wrote spark-strip-1\manifest.json
   Wrote spark-strip-1\training.json
   ```
+
+  When a uniform opaque background is keyed out during training, the training line inserts `keyed background #rrggbb, ` before `reference`: `trained slash from slash.png: slash structure, 8 epochs, loss 0.3079 -> 0.1371, score 0.8795, 8 colors, keyed background #010101, reference 1 frame (single)`.
 
 - `--model <training.json>` loads and validates a saved model and generates through the normal pipeline. Its `--json` summary keeps `command: "generate"` and adds `model`, `structure`, and `score` to each output.
 - Conflicts and missing files fail before anything is written: `Specify either --train or --model, not both.`, `Effect names cannot be combined with --train.` / `--model.`, `<flag> requires --train.` for every `--train-*` option used with `--model` or on its own, `Reference image not found: "<path>".`, `Trained model file not found: "<path>".`, and `Invalid --train-name "<value>": expected a lowercase slug (a-z, 0-9, single hyphens, at most 48 characters).` Reference PNGs and model JSON files that cannot be read report `Could not read reference image "<path>": <reason>` and `Could not read trained model "<path>": <reason>`.
@@ -667,6 +671,7 @@ All paths in a summary are absolute (`framesDir` is `null` without `--pngs`, `pr
         "epochs": 8,
         "seed": 1,
         "colors": 8,
+        "backgroundKey": null,
         "initialLoss": 0.9684646445605419,
         "finalLoss": 0.7449754647895284,
         "score": 0.5730739601663201,
@@ -677,7 +682,7 @@ All paths in a summary are absolute (`framesDir` is `null` without `--pngs`, `pr
 }
 ```
 
-`training.colors` is the configured ramp color budget (`--train-colors`); the learned `ramp` may be shorter when the reference uses fewer distinct opaque colors. `--model` keeps `"command": "generate"` and adds `model` (absolute path of the loaded JSON), `structure`, and `score` to each output.
+`training.colors` is the configured ramp color budget (`--train-colors`); the learned `ramp` may be shorter when the reference uses fewer distinct opaque colors. `training.backgroundKey` is the opaque background color keyed out of the reference (lowercase `#rrggbb`), or `null` when no background was keyed. `--model` keeps `"command": "generate"` and adds `model` (absolute path of the loaded JSON), `structure`, and `score` to each output.
 
 `--list --json` prints the catalog instead:
 
@@ -862,7 +867,7 @@ writeEffectOutput(result, 'ember-rise-out', { pngs: true, gif: true }); // frame
 
 ### Self-training from a reference image
 
-When you already have VFX art — a single frame, a strip, a sprite grid, or a gutter-separated sheet — `trainEffectFromImage` fits a procedural particle-emitter model to it offline and deterministically. The fitted model is plain JSON (`training.json`), reloads with `validateTrainedEffectModel`, and regenerates through the full pipeline at any size, frame count, seed, palette, scale, or post-processing option. The CLI `--train` / `--model` commands are thin wrappers around the same functions.
+When you already have VFX art — a single frame, a strip, a sprite grid, or a gutter-separated sheet — `trainEffectFromImage` fits a procedural effect model to it offline and deterministically. A uniform opaque background (for example a flat dark backdrop behind a single slash frame) is keyed out automatically before fitting. The fitted model is plain JSON (`training.json`), reloads with `validateTrainedEffectModel`, and regenerates through the full pipeline at any size, frame count, seed, palette, scale, or post-processing option. The CLI `--train` / `--model` commands are thin wrappers around the same functions.
 
 ```ts
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -906,13 +911,15 @@ const frames = renderTrainedEffect(saved, { size: 32 });
 
 Each cell is resampled (nearest neighbor) to a working size clamped to `8`–`128` px, which becomes the model's default `size`. Up to 64 frames are supported.
 
+**Automatic background keying.** Many reference images are exported on a flat opaque backdrop. When the image is effectively opaque (at most 2% of pixels below `alphaThreshold`), the trainer reads the 1 px border ring: if at least 85% of the ring matches its most common color (Euclidean RGB distance `<= 24`), every opaque pixel within that distance becomes fully transparent before layout inference, ramp learning, and mask analysis, and the keyed color is stored as `training.backgroundKey` (lowercase `#rrggbb`). Images that already have transparency, a non-uniform border, or nothing left after keying are trained untouched (`backgroundKey: null`). Pass `keyBackground: false` to disable keying and use the pixels exactly as supplied.
+
 **Learned ramp.** Opaque reference pixels (`alpha >= alphaThreshold`, default `128`) keep their exact colors when they fit in `colors` (default `8`), otherwise they are quantized to one shared Median-Cut palette from `pixel-snap`. Colors are deduplicated, ordered hot to cool by luminance (`0.299r + 0.587g + 0.114b` descending), and a single-color reference is duplicated so the ramp always has at least two entries.
 
-**Model fit.** The trainer scores per-frame opaque masks with a combined loss (mask IoU, coverage, centroid, 8-bin radial histogram, and RMS radius) and fits 18 normalized emitter parameters (`count`, `originX`/`originY`, `aim`, `spread`, `speed`, `innerRadius`, `ease`, `driftX`/`driftY`, `bend`, `sizeStart`/`sizeEnd`, `core`, `streak`, `jitter`, `stagger`, `life`) so one model renders at any canvas size and frame count. Five starting guesses — `burst`, `ring`, `plume`, `cone`, and `static` — are derived from the reference statistics; all five are rendered and scored, the lowest-loss structure is kept, and coordinate descent refines its parameters for `epochs` rounds. `training.history` records the initial-guess loss (epoch `0`) and the loss after every epoch (never increasing); `score = 1 / (1 + finalLoss)` in `(0, 1]`, where `1` is a pixel-perfect fit.
+**Model fit.** The trainer scores per-frame opaque masks with a combined loss (mask IoU, coverage, centroid, 8-bin radial histogram, and RMS radius) and fits 18 normalized emitter parameters (`count`, `originX`/`originY`, `aim`, `spread`, `speed`, `innerRadius`, `ease`, `driftX`/`driftY`, `bend`, `sizeStart`/`sizeEnd`, `core`, `streak`, `jitter`, `stagger`, `life`) plus 7 arc parameters (`arcX`/`arcY` circle center, `arcRadius`, `arcStart`, `arcSpan`, `arcThickness`, `arcSkew`) that describe a crescent blade swept around that circle. When the arc is inactive (`arcRadius`, `arcThickness`, or `arcSpan` is `0`) the model renders particles from the emitter parameters; when it is active, the `slash` renderer draws only the swept blade. Six starting guesses — `burst`, `ring`, `plume`, `cone`, `slash`, and `static` — are derived from the reference statistics: the `slash` guess fits a circle through the two tips and the bulge of the widest frame's mask, reads blade thickness and skew from radial bin spreads, and is the default guess for single-frame crescents. All six are rendered and scored, the lowest-loss structure is kept, and coordinate descent refines its parameters for `epochs` rounds. `training.history` records the initial-guess loss (epoch `0`) and the loss after every epoch (never increasing); `score = 1 / (1 + finalLoss)` in `(0, 1]`, where `1` is a pixel-perfect fit.
 
-**Model shape.** `TrainedEffectModel`: `version` (`1`), `name`, `size` (`8`–`128`), `frames` (`1`–`64`), `structure` (`burst` | `ring` | `plume` | `cone` | `static`), `ramp` (2–64 lowercase `#rrggbb` colors), `params` (the 18 emitter parameters), and `training` (`epochs`, `seed`, `colors`, `alphaThreshold`, `initialLoss`, `finalLoss`, `score`, `history: [{ epoch, loss }]`, and `reference: { width, height, frames, columns, rows, cellSize, layout }`). Trained models are deeply frozen; `validateTrainedEffectModel` returns a validated frozen deep copy (lowercasing hex colors and rounding parameters to 4 decimals) and throws `TypeError`/`RangeError` with exact messages for any malformed field.
+**Model shape.** `TrainedEffectModel`: `version` (`2`), `name`, `size` (`8`–`128`), `frames` (`1`–`64`), `structure` (`burst` | `ring` | `plume` | `cone` | `slash` | `static`), `ramp` (2–64 lowercase `#rrggbb` colors), `params` (the 18 emitter parameters and 7 arc parameters), and `training` (`epochs`, `seed`, `colors`, `alphaThreshold`, `backgroundKey`, `initialLoss`, `finalLoss`, `score`, `history: [{ epoch, loss }]`, and `reference: { width, height, frames, columns, rows, cellSize, layout }`). `training.backgroundKey` is the keyed background color as lowercase `#rrggbb`, or `null` when no uniform opaque background was keyed. Trained models are deeply frozen; `validateTrainedEffectModel` returns a validated frozen deep copy (lowercasing hex colors and rounding parameters to 4 decimals) and throws `TypeError`/`RangeError` with exact messages for any malformed field; saved models with an older version are rejected as unsupported.
 
-**Generation.** `generateTrainedEffect(model, options?)` and `renderTrainedEffect(model, options?)` accept every `EffectOptions` generation option: `size` defaults to `model.size`, `frames` to `model.frames`, and the color source to `model.ramp` (override with `ramp`); `palette`, `colors`, `metric`, `scale`, `columns`, `padding`, `fps`, `format`, `outline`, `flipX`, and `flipY` behave exactly as they do for built-in and custom effects. `seed` (default `1`) drives particle jitter, so the seed used for training reproduces the fitted frames and a new seed gives a variant of the same effect. Use the same model with any other seed and `size` / `frames` to produce 48px, 12-frame, PICO-8-locked, 3x-scaled, outlined, or GIF versions.
+**Generation.** `generateTrainedEffect(model, options?)` and `renderTrainedEffect(model, options?)` accept every `EffectOptions` generation option: `size` defaults to `model.size`, `frames` to `model.frames`, and the color source to `model.ramp` (override with `ramp`); `palette`, `colors`, `metric`, `scale`, `columns`, `padding`, `fps`, `format`, `outline`, `flipX`, and `flipY` behave exactly as they do for built-in and custom effects. `seed` (default `1`) drives particle jitter, so the seed used for training reproduces the fitted frames and a new seed gives a variant of the same effect; `slash` models draw pure geometry, so their frames are identical for every seed. A `slash` model animates a crescent blade that grows in, sweeps along the fitted arc, then thins from its trailing end and fades out, with its thickness profile set by `arcThickness` and `arcSkew`. Use the same model with any other seed and `size` / `frames` to produce 48px, 12-frame, PICO-8-locked, 3x-scaled, outlined, or GIF versions.
 
 **Training options (`TrainingOptions`).**
 
@@ -925,6 +932,7 @@ Each cell is resampled (nearest neighbor) to a working size clamped to `8`–`12
 | `epochs` | `8` | Optimizer epochs (`1`–`32`). |
 | `colors` | `8` | Maximum colors in the learned ramp (`2`–`64`). |
 | `alphaThreshold` | `128` | Alpha cutoff (`0`–`255`) for opaque reference pixels. |
+| `keyBackground` | `true` | Key out a uniform opaque background detected from the image border before fitting; `false` trains on the image exactly as supplied. |
 | `seed` | `1` | Seed used while fitting; generating with the same seed reproduces the fitted frames. |
 
 Training is deterministic: identical reference pixels and options always produce an identical model. Candidate scoring renders with `seed`, every optimization step is deterministic, and no `Math.random`, clock, or network is involved.
@@ -1064,11 +1072,11 @@ Invalid values throw `TypeError`, `RangeError`, or `Error` from `resolveEffectOp
 
 | Export | Description |
 | --- | --- |
-| `trainEffectFromImage(image, options?)` | Fits a `TrainedEffectModel` (structure, 18 normalized emitter parameters, learned hot-to-cool ramp, loss history, fit score) to a reference `PixelGrid` — single frame, strip, grid, or gutter-separated sheet. Deterministic; throws `TypeError`/`RangeError` for malformed images, options, layouts, or references without opaque pixels. |
+| `trainEffectFromImage(image, options?)` | Fits a `TrainedEffectModel` (structure, 18 normalized emitter parameters and 7 arc parameters, learned hot-to-cool ramp, loss history, fit score) to a reference `PixelGrid` — single frame, strip, grid, or gutter-separated sheet. A uniform opaque background is keyed out automatically (`keyBackground: false` disables it), and single-frame crescents fit a swept `slash` arc. Deterministic; throws `TypeError`/`RangeError` for malformed images, options, layouts, or references without opaque pixels. |
 | `validateTrainedEffectModel(input)` | Validates an unknown value (for example parsed `training.json`) and returns a deeply frozen normalized `TrainedEffectModel`; throws `TypeError`/`RangeError` with exact messages for any malformed field. |
 | `renderTrainedEffect(model, options?)` | Renders raw frames of a trained model with render-stage post-processing (custom ramp override, outline, flips) and no palette lock, scaling, or packing; defaults `size` to `model.size` and `frames` to `model.frames`. |
 | `generateTrainedEffect(model, options?)` | Full pipeline for a trained model: same options and stages as `generateEffect` (defaults: model size, frame count, and learned ramp), returning `GeneratedEffect<string>`. |
-| `TRAINED_MODEL_VERSION` | `1` — format version written into every model (`version` field). |
+| `TRAINED_MODEL_VERSION` | `2` — format version written into every model (`version` field). |
 | `DEFAULT_TRAIN_EPOCHS` / `MIN_TRAIN_EPOCHS` / `MAX_TRAIN_EPOCHS` | `8` / `1` / `32`. |
 | `DEFAULT_TRAIN_COLORS` | `8` — default ramp color budget. |
 | `DEFAULT_TRAIN_NAME` | `'trained'`. |
@@ -1153,7 +1161,7 @@ The CLI is also importable for programmatic use: `src/cli.ts` (bundled as `dist/
 ```bash
 npm install        # installs dependencies from npm (commander, pixel-snap ^1.1.0)
 npm run typecheck  # tsc --noEmit (strict)
-npm test           # vitest run (321 tests across 9 suites)
+npm test           # vitest run (330 tests across 9 suites)
 npm run build      # tsup -> dist/ (ESM, CJS, .d.ts, CLI binary)
 npm run dev        # tsup --watch
 ```

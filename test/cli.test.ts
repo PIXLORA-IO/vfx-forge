@@ -5,7 +5,9 @@ import { runCli } from '../src/cli';
 import type { GenerateSummary, ListSummary, ModelGenerateSummary, TrainSummary } from '../src/cli';
 import {
   VERSION,
+  createCanvas,
   encodeGif,
+  fillRect,
   generateEffect,
   generateTrainedEffect,
   listEffects,
@@ -1160,7 +1162,7 @@ const CLI_FIRE = ['#fff8dc', '#ffe066', '#ffb020', '#f26522', '#b32424', '#5c1a1
 /** 144x24 strip of six 24x24 frames rendered from a known emitter model. */
 function referenceStripImage(): PixelGrid {
   const model = validateTrainedEffectModel({
-    version: 1,
+    version: 2,
     name: 'cli-probe',
     size: 24,
     frames: 6,
@@ -1185,12 +1187,20 @@ function referenceStripImage(): PixelGrid {
       jitter: 0.25,
       stagger: 0.2,
       life: 1.2,
+      arcX: 0.5,
+      arcY: 0.5,
+      arcRadius: 0,
+      arcStart: 0,
+      arcSpan: 0,
+      arcThickness: 0,
+      arcSkew: 0.5,
     },
     training: {
       epochs: 1,
       seed: 1,
       colors: 8,
       alphaThreshold: 128,
+      backgroundKey: null,
       initialLoss: 0.5,
       finalLoss: 0.5,
       score: 0.6,
@@ -1219,6 +1229,79 @@ function referenceStripImage(): PixelGrid {
     cursor += frame.width;
   }
   return { width, height, data };
+}
+
+const CLI_SLASH = ['#e0fbdd', '#a4efc2', '#57c893', '#216344'];
+
+/** 24x24 opaque #010101 square with a green crescent slash rendered on top. */
+function slashReferenceImage(): PixelGrid {
+  const model = validateTrainedEffectModel({
+    version: 2,
+    name: 'slash-probe',
+    size: 24,
+    frames: 1,
+    structure: 'slash',
+    ramp: CLI_SLASH,
+    params: {
+      count: 1,
+      originX: 0.5,
+      originY: 0.5,
+      aim: 0,
+      spread: 1,
+      speed: 0,
+      innerRadius: 0,
+      ease: 0,
+      driftX: 0,
+      driftY: 0,
+      bend: 0,
+      sizeStart: 0.02,
+      sizeEnd: 0.02,
+      core: 0,
+      streak: 0,
+      jitter: 0,
+      stagger: 0,
+      life: 1,
+      arcX: 0.35,
+      arcY: 0.45,
+      arcRadius: 0.4,
+      arcStart: 0.2,
+      arcSpan: -0.32,
+      arcThickness: 0.22,
+      arcSkew: 0.35,
+    },
+    training: {
+      epochs: 1,
+      seed: 1,
+      colors: 4,
+      alphaThreshold: 128,
+      backgroundKey: null,
+      initialLoss: 0.5,
+      finalLoss: 0.5,
+      score: 0.6,
+      history: [{ epoch: 0, loss: 0.5 }],
+      reference: {
+        width: 24,
+        height: 24,
+        frames: 1,
+        columns: 1,
+        rows: 1,
+        cellSize: 24,
+        layout: 'single',
+      },
+    },
+  });
+  const frame = renderTrainedEffect(model)[0] as PixelGrid;
+  const canvas = createCanvas(24, 24);
+  fillRect(canvas, 0, 0, 24, 24, { r: 1, g: 1, b: 1, a: 255 });
+  for (let offset = 0; offset < frame.data.length; offset += 4) {
+    if ((frame.data[offset + 3] ?? 0) >= 128) {
+      canvas.data[offset] = frame.data[offset] as number;
+      canvas.data[offset + 1] = frame.data[offset + 1] as number;
+      canvas.data[offset + 2] = frame.data[offset + 2] as number;
+      canvas.data[offset + 3] = 255;
+    }
+  }
+  return canvas;
 }
 
 describe('self-training (--train / --model)', () => {
@@ -1272,6 +1355,7 @@ describe('self-training (--train / --model)', () => {
       epochs: 4,
       seed: 1,
       colors: 6,
+      backgroundKey: null,
     });
     expect(output.training.finalLoss).toBeLessThanOrEqual(output.training.initialLoss);
     expect(output.training.score).toBeCloseTo(1 / (1 + output.training.finalLoss), 12);
@@ -1403,10 +1487,46 @@ describe('self-training (--train / --model)', () => {
     expect(result.stderr).toBe('');
     const lines = result.stdout.trimEnd().split('\n');
     expect(lines[0]).toMatch(
-      /^trained reference from reference\.png: (?:burst|ring|plume|cone|static) structure, 1 epoch, loss \d+\.\d{4} -> \d+\.\d{4}, score \d+\.\d{4}, \d+ colors, reference 6 frames \(strip\)$/,
+      /^trained reference from reference\.png: (?:burst|ring|plume|cone|slash|static) structure, 1 epoch, loss \d+\.\d{4} -> \d+\.\d{4}, score \d+\.\d{4}, \d+ colors, reference 6 frames \(strip\)$/,
     );
     expect(lines).toContain(`Wrote ${path.join('out', 'sheet.png')}`);
     expect(lines).toContain(`Wrote ${path.join('out', 'training.json')}`);
+  });
+
+  it('auto-keys an opaque background and trains a slash structure', async () => {
+    const cwd = freshDir();
+    writePngFile(path.join(cwd, 'slash.png'), slashReferenceImage());
+
+    const jsonResult = await run(['--train', 'slash.png', '--train-epochs', '6', '--json'], cwd);
+    expect(jsonResult.code).toBe(0);
+    expect(jsonResult.stderr).toBe('');
+    const output = parseJson<TrainSummary>(jsonResult.stdout).outputs[0]!;
+    expect(output.effect).toBe('slash');
+    expect(output.training.structure).toBe('slash');
+    expect(output.training.backgroundKey).toBe('#010101');
+    expect(output.training.ramp).not.toContain('#010101');
+    expect(output.training.score).toBeGreaterThan(0.75);
+    expect(output.training.reference).toEqual({
+      width: 24,
+      height: 24,
+      frames: 1,
+      columns: 1,
+      rows: 1,
+      cellSize: 24,
+      layout: 'single',
+    });
+    const saved = parseJson<TrainedEffectModel>(
+      readFileSync(path.join(cwd, 'slash-1', 'training.json'), 'utf8'),
+    );
+    expect(saved.structure).toBe('slash');
+    expect(saved.training.backgroundKey).toBe('#010101');
+
+    const textResult = await run(['--train', 'slash.png', '--train-epochs', '1', '-o', 'out'], cwd);
+    expect(textResult.code).toBe(0);
+    expect(textResult.stderr).toBe('');
+    expect(textResult.stdout.split('\n')[0]).toMatch(
+      /^trained slash from slash\.png: slash structure, 1 epoch, loss \d+\.\d{4} -> \d+\.\d{4}, score \d+\.\d{4}, \d+ colors, keyed background #010101, reference 1 frame \(single\)$/,
+    );
   });
 
   it('regenerates from a saved training.json with --model and generation options', async () => {
@@ -1510,7 +1630,7 @@ describe('self-training (--train / --model)', () => {
     const cwd = freshDir();
     const referencePath = path.join(cwd, 'reference.png');
     writePngFile(referencePath, referenceStripImage());
-    writeFileSync(path.join(cwd, 'bad.json'), '{"version":2}', 'utf8');
+    writeFileSync(path.join(cwd, 'bad.json'), '{"version":3}', 'utf8');
     writeFileSync(path.join(cwd, 'broken.json'), '{not json', 'utf8');
     writeFileSync(path.join(cwd, 'not-a-png.png'), 'hello', 'utf8');
     const model = trainEffectFromImage(readPngFile(referencePath), { epochs: 1 });
@@ -1568,7 +1688,7 @@ describe('self-training (--train / --model)', () => {
       },
       {
         args: ['--model', 'bad.json'],
-        error: 'vfx-forge: error: Unsupported trained model version 2 (expected 1).\n',
+        error: 'vfx-forge: error: Unsupported trained model version 3 (expected 2).\n',
       },
       {
         args: ['--train', '.'],

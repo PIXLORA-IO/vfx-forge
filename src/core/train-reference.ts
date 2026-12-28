@@ -26,7 +26,29 @@ export interface TrainedEffectReference {
 }
 
 /** Motion family guessed from the reference; it seeds the initial parameters. */
-export type TrainedEffectStructure = 'burst' | 'ring' | 'plume' | 'cone' | 'static';
+export type TrainedEffectStructure = 'burst' | 'ring' | 'plume' | 'cone' | 'slash' | 'static';
+
+/** Slash blade parameters inferred from the reference mask. */
+export interface ArcGuess {
+  arcX: number;
+  arcY: number;
+  arcRadius: number;
+  arcStart: number;
+  arcSpan: number;
+  arcThickness: number;
+  arcSkew: number;
+}
+
+/** Euclidean RGB distance within which a pixel matches the keyed background color. */
+export const BACKGROUND_KEY_TOLERANCE = 24;
+/** Share of the border ring that must match the dominant opaque color before keying. */
+const BACKGROUND_BORDER_SHARE = 0.85;
+/** Images with more transparent pixels than this keep their own alpha channel. */
+const BACKGROUND_TRANSPARENT_SHARE = 0.02;
+const TAU = Math.PI * 2;
+const ARC_FIT_BINS = 12;
+const ARC_FIT_MIN_SPAN = 0.05;
+const ARC_FIT_MAX_SPAN = 0.45;
 
 export interface ReferenceHints {
   frameSize?: number;
@@ -40,6 +62,100 @@ export interface SplitReference {
   /** Square frames resampled to the working size, in playback order. */
   frames: PixelGrid[];
   reference: TrainedEffectReference;
+}
+
+/** Result of auto-keying a uniform opaque background out of a reference image. */
+export interface KeyedReference {
+  /** The original image, or a transparent-background copy when a key was applied. */
+  image: PixelGrid;
+  /** Keyed background color as #rrggbb, or null when no key was applied. */
+  backgroundKey: string | null;
+}
+
+function rgbDistance(data: Uint8ClampedArray, offset: number, r: number, g: number, b: number): number {
+  const dr = (data[offset] ?? 0) - r;
+  const dg = (data[offset + 1] ?? 0) - g;
+  const db = (data[offset + 2] ?? 0) - b;
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+/**
+ * Detects a uniform opaque background from the 1px border ring of the image
+ * and keys it out (sets those pixels fully transparent). Only applies when
+ * the image is effectively opaque (almost no transparent pixels), at least
+ * 85% of the border matches the dominant border color within
+ * BACKGROUND_KEY_TOLERANCE, and some opaque pixels survive the key. Returns
+ * the original image and a null key otherwise.
+ */
+export function keyUniformBackground(image: PixelGrid, alphaThreshold: number): KeyedReference {
+  const unchanged: KeyedReference = { image, backgroundKey: null };
+  const { width, height, data } = image;
+  const total = width * height;
+  let transparent = 0;
+  for (let offset = 3; offset < data.length; offset += 4) {
+    if ((data[offset] ?? 0) < alphaThreshold) transparent += 1;
+  }
+  if (transparent > total * BACKGROUND_TRANSPARENT_SHARE) return unchanged;
+
+  const borderOffsets: number[] = [];
+  for (let x = 0; x < width; x += 1) {
+    borderOffsets.push(x * 4);
+    if (height > 1) borderOffsets.push(((height - 1) * width + x) * 4);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    borderOffsets.push(y * width * 4);
+    if (width > 1) borderOffsets.push((y * width + width - 1) * 4);
+  }
+
+  const counts = new Map<number, number>();
+  for (const offset of borderOffsets) {
+    if ((data[offset + 3] ?? 0) < alphaThreshold) continue;
+    const key =
+      ((data[offset] ?? 0) << 16) | ((data[offset + 1] ?? 0) << 8) | (data[offset + 2] ?? 0);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let dominantKey = -1;
+  let dominantCount = 0;
+  for (const [key, count] of counts) {
+    if (count > dominantCount || (count === dominantCount && (dominantKey < 0 || key < dominantKey))) {
+      dominantKey = key;
+      dominantCount = count;
+    }
+  }
+  if (dominantKey < 0) return unchanged;
+  const background = {
+    r: (dominantKey >> 16) & 0xff,
+    g: (dominantKey >> 8) & 0xff,
+    b: dominantKey & 0xff,
+  };
+
+  let matching = 0;
+  for (const offset of borderOffsets) {
+    if ((data[offset + 3] ?? 0) < alphaThreshold) continue;
+    if (rgbDistance(data, offset, background.r, background.g, background.b) <= BACKGROUND_KEY_TOLERANCE) {
+      matching += 1;
+    }
+  }
+  if (matching / borderOffsets.length < BACKGROUND_BORDER_SHARE) return unchanged;
+
+  const keyed = new Uint8ClampedArray(data);
+  let remaining = 0;
+  for (let offset = 0; offset < keyed.length; offset += 4) {
+    if ((keyed[offset + 3] ?? 0) < alphaThreshold) continue;
+    if (rgbDistance(keyed, offset, background.r, background.g, background.b) <= BACKGROUND_KEY_TOLERANCE) {
+      keyed[offset] = 0;
+      keyed[offset + 1] = 0;
+      keyed[offset + 2] = 0;
+      keyed[offset + 3] = 0;
+    } else {
+      remaining += 1;
+    }
+  }
+  if (remaining === 0) return unchanged;
+  return {
+    image: { width, height, data: keyed },
+    backgroundKey: formatHexColor(background),
+  };
 }
 
 function cropRegion(image: PixelGrid, x: number, y: number, width: number, height: number): PixelGrid {
@@ -457,6 +573,215 @@ export function learnRamp(frames: readonly PixelGrid[], maxColors: number, alpha
   return ramp;
 }
 
+function wrapTurns(value: number): number {
+  return value - Math.round(value);
+}
+
+function normalizedTurn(value: number): number {
+  const wrapped = value - Math.floor(value);
+  return wrapped === 1 ? 0 : wrapped;
+}
+
+function circleFrom3(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+): [number, number, number] | null {
+  const denominator = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+  if (Math.abs(denominator) < 1e-6) return null;
+  const aa = a[0] * a[0] + a[1] * a[1];
+  const bb = b[0] * b[0] + b[1] * b[1];
+  const cc = c[0] * c[0] + c[1] * c[1];
+  const cx = (aa * (b[1] - c[1]) + bb * (c[1] - a[1]) + cc * (a[1] - b[1])) / denominator;
+  const cy = (aa * (c[0] - b[0]) + bb * (a[0] - c[0]) + cc * (b[0] - a[0])) / denominator;
+  return [cx, cy, Math.hypot(a[0] - cx, a[1] - cy)];
+}
+
+/** Radial extent of the mask in equal sweep bins along the blade (-1..1 turns). */
+function radialSpreads(
+  points: ReadonlyArray<readonly [number, number]>,
+  cx: number,
+  cy: number,
+  start: number,
+  span: number,
+): Float64Array {
+  const minimums = new Float64Array(ARC_FIT_BINS).fill(Number.POSITIVE_INFINITY);
+  const maximums = new Float64Array(ARC_FIT_BINS).fill(Number.NEGATIVE_INFINITY);
+  for (const [x, y] of points) {
+    const angle = Math.atan2(y - cy, x - cx) / TAU;
+    const s = wrapTurns(angle - start) / span;
+    if (s < 0 || s > 1) continue;
+    const bin = Math.min(ARC_FIT_BINS - 1, Math.floor(s * ARC_FIT_BINS));
+    const r = Math.hypot(x - cx, y - cy);
+    if (r < (minimums[bin] as number)) minimums[bin] = r;
+    if (r > (maximums[bin] as number)) maximums[bin] = r;
+  }
+  const spreads = new Float64Array(ARC_FIT_BINS).fill(Number.NaN);
+  for (let bin = 0; bin < ARC_FIT_BINS; bin += 1) {
+    const min = minimums[bin] as number;
+    const max = maximums[bin] as number;
+    if (Number.isFinite(min) && Number.isFinite(max)) spreads[bin] = max - min;
+  }
+  return spreads;
+}
+
+function meanSpread(spreads: Float64Array, from: number, to: number): number {
+  let total = 0;
+  let count = 0;
+  for (let bin = from; bin < to; bin += 1) {
+    const value = spreads[bin] as number;
+    if (Number.isFinite(value)) {
+      total += value;
+      count += 1;
+    }
+  }
+  return count === 0 ? 0 : total / count;
+}
+
+/**
+ * Fits a crescent slash guess to the widest frame's mask: a circle through
+ * the two tip clusters (PCA extremes) and the bulge point, then thickness,
+ * skew, and sweep direction from radial blade extents. The blade starts at
+ * its thicker (head) end so the animation sweeps head first. Returns null
+ * when the mask does not look like a bent blade.
+ */
+function fitArcGuess(targets: readonly MaskStats[], size: number): ArcGuess | null {
+  let widest: MaskStats | null = null;
+  for (const target of targets) {
+    if (target.area > 0 && (widest === null || target.area > widest.area)) widest = target;
+  }
+  if (widest === null || widest.area < 8) return null;
+
+  const points: Array<[number, number]> = [];
+  for (let y = 0; y < size; y += 1) {
+    const row = y * size;
+    for (let x = 0; x < size; x += 1) {
+      if (widest.mask[row + x] === 1) points.push([x + 0.5, y + 0.5]);
+    }
+  }
+  if (points.length < 8) return null;
+
+  let mx = 0;
+  let my = 0;
+  for (const [x, y] of points) {
+    mx += x;
+    my += y;
+  }
+  mx /= points.length;
+  my /= points.length;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const [x, y] of points) {
+    const dx = x - mx;
+    const dy = y - my;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const axis = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const ax = Math.cos(axis);
+  const ay = Math.sin(axis);
+  let minT = Number.POSITIVE_INFINITY;
+  let maxT = Number.NEGATIVE_INFINITY;
+  const projections = points.map(([x, y]) => {
+    const t = (x - mx) * ax + (y - my) * ay;
+    if (t < minT) minT = t;
+    if (t > maxT) maxT = t;
+    return t;
+  });
+  const extent = maxT - minT;
+  if (extent < size * 0.15) return null;
+
+  const tipWindow = extent * 0.05;
+  let x1 = 0;
+  let y1 = 0;
+  let n1 = 0;
+  let x2 = 0;
+  let y2 = 0;
+  let n2 = 0;
+  points.forEach(([x, y], index) => {
+    const t = projections[index] as number;
+    if (t <= minT + tipWindow) {
+      x1 += x;
+      y1 += y;
+      n1 += 1;
+    }
+    if (t >= maxT - tipWindow) {
+      x2 += x;
+      y2 += y;
+      n2 += 1;
+    }
+  });
+  if (n1 === 0 || n2 === 0) return null;
+  const p1: [number, number] = [x1 / n1, y1 / n1];
+  const p2: [number, number] = [x2 / n2, y2 / n2];
+
+  const chordX = p2[0] - p1[0];
+  const chordY = p2[1] - p1[1];
+  const chord = Math.hypot(chordX, chordY);
+  if (chord < 2) return null;
+  const nx = -chordY / chord;
+  const ny = chordX / chord;
+  let bulge = 0;
+  let q: [number, number] = p1;
+  for (const [x, y] of points) {
+    const d = (x - p1[0]) * nx + (y - p1[1]) * ny;
+    if (Math.abs(d) > Math.abs(bulge)) {
+      bulge = d;
+      q = [x, y];
+    }
+  }
+  if (Math.abs(bulge) < chord * 0.1) return null;
+
+  const circle = circleFrom3(p1, q, p2);
+  if (circle === null) return null;
+  const [cx, cy, radiusPx] = circle;
+  if (!Number.isFinite(radiusPx) || radiusPx < size * 0.08 || radiusPx > size * 2) return null;
+  const centerX = cx / size;
+  const centerY = cy / size;
+  if (centerX < -1 || centerX > 2 || centerY < -1 || centerY > 2) return null;
+
+  const a1 = Math.atan2(p1[1] - cy, p1[0] - cx) / TAU;
+  const a2 = Math.atan2(p2[1] - cy, p2[0] - cx) / TAU;
+  const aq = Math.atan2(q[1] - cy, q[0] - cx) / TAU;
+  const span = wrapTurns(a2 - a1);
+  const relQ = wrapTurns(aq - a1);
+  if (Math.abs(span) < ARC_FIT_MIN_SPAN || Math.abs(span) > ARC_FIT_MAX_SPAN) return null;
+  const onSweep = span > 0 ? relQ >= -1e-6 && relQ <= span + 1e-6 : relQ <= 1e-6 && relQ >= span - 1e-6;
+  if (!onSweep) return null;
+
+  let start = normalizedTurn(a1);
+  let spanTurn = span;
+  let spreads = radialSpreads(points, cx, cy, start, spanTurn);
+  if (meanSpread(spreads, ARC_FIT_BINS - 3, ARC_FIT_BINS) > meanSpread(spreads, 0, 3)) {
+    start = normalizedTurn(a2);
+    spanTurn = -span;
+    spreads = radialSpreads(points, cx, cy, start, spanTurn);
+  }
+  let peakSpread = 0;
+  let peakBin = ARC_FIT_BINS / 2;
+  for (let bin = 0; bin < ARC_FIT_BINS; bin += 1) {
+    const value = spreads[bin] as number;
+    if (Number.isFinite(value) && value > peakSpread) {
+      peakSpread = value;
+      peakBin = bin;
+    }
+  }
+  if (peakSpread <= 0) return null;
+  const peakPosition = (peakBin + 0.5) / ARC_FIT_BINS;
+  const exponent = clamp(Math.log(0.5) / Math.log(peakPosition), 0.5, 2);
+  return {
+    arcX: clamp(centerX, -1, 2),
+    arcY: clamp(centerY, -1, 2),
+    arcRadius: clamp(radiusPx / size, 0.08, 1.6),
+    arcStart: start,
+    arcSpan: clamp(spanTurn, -0.8, 0.8),
+    arcThickness: clamp(peakSpread / size, 0.02, 0.95),
+    arcSkew: clamp(0.5 + Math.log2(exponent) / 2, 0, 1),
+  };
+}
+
 export interface ReferenceAnalysis {
   structure: TrainedEffectStructure;
   frames: number;
@@ -479,6 +804,8 @@ export interface ReferenceAnalysis {
   lastNonEmptyTime: number;
   /** Frame time of the frame right after that one (1 when the last frame is non-empty). */
   nextAfterLastTime: number;
+  /** Slash blade guess fitted from the widest frame's mask, or null when it has no arc shape. */
+  arc: ArcGuess | null;
 }
 
 /** Measures the reference masks over time and guesses the effect's motion family. */
@@ -516,6 +843,7 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
   const nextAfterLastTime =
     lastIndex === undefined ? 1 : lastIndex + 1 < frames ? timeOf(lastIndex + 1) : 1;
 
+  const arc = fitArcGuess(targets, size);
   let structure: TrainedEffectStructure = 'static';
   if (nonEmpty.length >= 2) {
     const travel = Math.hypot(motionX, motionY);
@@ -536,6 +864,8 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
       const firstFill = hollow(first as MaskStats);
       structure = wideFill < 0.85 && firstFill < 1.0 ? 'ring' : 'burst';
     }
+  } else if (arc !== null) {
+    structure = 'slash';
   }
 
   return {
@@ -552,6 +882,7 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
     maxRms,
     lastNonEmptyTime,
     nextAfterLastTime,
+    arc,
   };
 }
 
@@ -562,12 +893,12 @@ export interface TrainedParamCandidate {
 }
 
 /**
- * Builds starting parameters for every motion structure the emitter can
- * express (static, ring, plume, cone, burst) from the reference analysis,
- * with the classified structure first. These are educated guesses only: the
- * trainer renders every candidate, keeps the lowest-loss one, and the
- * optimizer refines it, so a misclassified reference still lands on a good
- * starting point.
+ * Builds starting parameters for every motion structure the trainer can
+ * express (burst, ring, plume, cone, slash, static) from the reference
+ * analysis, with the classified structure first. These are educated guesses
+ * only: the trainer renders every candidate, keeps the lowest-loss one, and
+ * the optimizer refines it, so a misclassified reference still lands on a
+ * good starting point.
  */
 export function initialParamCandidates(analysis: ReferenceAnalysis): TrainedParamCandidate[] {
   const peak = Math.max(analysis.peakCoverage, 0.005);
@@ -595,6 +926,13 @@ export function initialParamCandidates(analysis: ReferenceAnalysis): TrainedPara
     jitter: 0.2,
     stagger: 0,
     life: tailLife,
+    arcX: 0.5,
+    arcY: 0.5,
+    arcRadius: 0,
+    arcStart: 0,
+    arcSpan: 0,
+    arcThickness: 0,
+    arcSkew: 0.5,
   };
 
   // Static: a compact blob plus a fading core disc.
@@ -707,14 +1045,40 @@ export function initialParamCandidates(analysis: ReferenceAnalysis): TrainedPara
     },
   };
 
+  // Slash: a crescent blade swept around a circle fitted through the tips
+  // and bulge of the widest frame. The arc branch draws only the blade, so
+  // the emitter fields stay neutral (a single parked particle keeps the
+  // candidate harmless if the arc guess is missing).
+  const arc = analysis.arc;
+  const candidateSlash: TrainedParamCandidate = {
+    structure: 'slash',
+    params: {
+      ...base,
+      ...(arc ?? {}),
+      count: 1,
+      originX: 0.5,
+      originY: 0.5,
+      speed: 0,
+      ease: 0,
+      sizeStart: 0.02,
+      sizeEnd: 0.02,
+      core: 0,
+      streak: 0,
+      jitter: 0,
+      stagger: 0,
+      life: tailLife,
+    },
+  };
+
   const candidates: Record<TrainedEffectStructure, TrainedParamCandidate> = {
     burst: candidateBurst,
     ring: candidateRing,
     plume: candidatePlume,
     cone: candidateCone,
+    slash: candidateSlash,
     static: candidateStatic,
   };
-  const order: TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'static'];
+  const order: TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'slash', 'static'];
   return [
     candidates[analysis.structure],
     ...order

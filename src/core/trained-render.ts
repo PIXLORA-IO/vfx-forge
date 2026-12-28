@@ -22,6 +22,17 @@ const DEPTH_DISTANCE_SHARE = 0.45;
 /** Distance (as a canvas fraction) at which a particle reaches the coolest tier. */
 const DEPTH_DISTANCE_SCALE = 0.75;
 const PARAM_DECIMALS = 10000;
+/** Blade reveal: the head reaches the far end of the sweep at ACCEPT_TIME. */
+const ARC_HEAD_OFFSET = 0.15;
+const ARC_HEAD_SPAN = 0.65;
+/** The tail starts following once the full blade has appeared (t = ACCEPT_TIME). */
+const ARC_TAIL_START = 0.5;
+const ARC_TAIL_SPAN = 0.35;
+/** The blade thins out between these two frame times. */
+const ARC_FADE_START = 0.58;
+const ARC_FADE_END = 1;
+/** Tip sharpness exponent of the blade profile (smaller = blunter tips). */
+const ARC_TIP_POWER = 0.65;
 
 /**
  * Parameters of the trained procedural particle-emitter model. Every value
@@ -62,6 +73,19 @@ export interface TrainedEffectParams {
   stagger: number;
   /** Particle lifetime as a fraction of the animation (0.2-2; above 1 keeps particles alive past the last frame). */
   life: number;
+  /** Slash blade: center of the arc's outer circle as a canvas fraction (-1-2); may sit outside the canvas. */
+  arcX: number;
+  arcY: number;
+  /** Slash blade: outer radius as a canvas fraction (0-1.6). Zero disables the blade. */
+  arcRadius: number;
+  /** Slash blade: angle of the head tip in turns (0 right, 0.25 down, 0.5 left, 0.75 up). Wraps at 1. */
+  arcStart: number;
+  /** Slash blade: signed sweep in turns (-0.8-0.8); the blade is swept from head (0) to tail (1). Zero disables it. */
+  arcSpan: number;
+  /** Slash blade: maximum thickness as a canvas fraction (0-1). Zero disables it. */
+  arcThickness: number;
+  /** Slash blade: where the blade is thickest along the sweep (0-1; 0.5 centered, lower is closer to the head). */
+  arcSkew: number;
 }
 
 export interface TrainedParamSpec {
@@ -95,6 +119,13 @@ export const TRAINED_PARAM_SPECS: readonly TrainedParamSpec[] = Object.freeze([
   { key: 'jitter', min: 0, max: 1, step: 0.15 },
   { key: 'stagger', min: 0, max: 0.8, step: 0.12 },
   { key: 'life', min: 0.2, max: 2, step: 0.12 },
+  { key: 'arcX', min: -1, max: 2, step: 0.12 },
+  { key: 'arcY', min: -1, max: 2, step: 0.12 },
+  { key: 'arcRadius', min: 0, max: 1.6, step: 0.08 },
+  { key: 'arcStart', min: 0, max: 1, step: 0.08, wrap: true },
+  { key: 'arcSpan', min: -0.8, max: 0.8, step: 0.08 },
+  { key: 'arcThickness', min: 0, max: 1, step: 0.05 },
+  { key: 'arcSkew', min: 0, max: 1, step: 0.15 },
 ]);
 
 /** Clamps (or wraps for `aim`, rounds for `count`) one parameter into its valid range. */
@@ -125,12 +156,73 @@ export interface TrainedRenderContext {
   ramp: readonly RGBA[];
 }
 
+/** True when the slash blade parameters are all set and the arc primitive draws. */
+function hasActiveArc(params: TrainedEffectParams): boolean {
+  return params.arcRadius > 0 && params.arcThickness > 0 && Math.abs(params.arcSpan) > 0;
+}
+
+/**
+ * Renders one frame of the trained slash blade: a crescent band along the
+ * outer circle whose thickness follows a skewed sine profile. The blade is
+ * revealed through a sweeping angular window (head leads, tail catches up,
+ * full blade at frame time 0.5) and thins out at the end of the animation.
+ * Colors run hot along the middle of the band and cool toward both edges.
+ */
+function renderArcFrame(
+  params: TrainedEffectParams,
+  size: number,
+  t: number,
+  colors: readonly RGBA[],
+  lastTier: number,
+): PixelGrid {
+  const canvas = createCanvas(size, size);
+  if (colors.length === 0) return canvas;
+  const head = clamp((t + ARC_HEAD_OFFSET) / ARC_HEAD_SPAN, 0, 1);
+  const tail = clamp((t - ARC_TAIL_START) / ARC_TAIL_SPAN, 0, 1);
+  if (head <= tail) return canvas;
+  const fade = 1 - smoothstep(ARC_FADE_START, ARC_FADE_END, t);
+  const radius = params.arcRadius * size;
+  const fullThickness = params.arcThickness * size * fade;
+  if (radius < 0.5 || fullThickness < 0.05) return canvas;
+  const cx = params.arcX * size;
+  const cy = params.arcY * size;
+  const window = head - tail;
+  const skewPower = Math.pow(2, (params.arcSkew - 0.5) * 2);
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const r = Math.hypot(dx, dy);
+      if (r > radius || r === 0) continue;
+      const turn = Math.atan2(dy, dx) / TAU;
+      const offset = turn - params.arcStart;
+      const relative = offset - Math.round(offset);
+      const s = relative / params.arcSpan;
+      if (s < tail || s > head) continue;
+      const q = (s - tail) / window;
+      const profile = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(q, skewPower))), ARC_TIP_POWER);
+      const blade = fullThickness * profile;
+      if (blade < 0.05) continue;
+      const inner = radius - blade;
+      if (r < inner) continue;
+      const u = (r - inner) / blade;
+      const depth = 1 - Math.abs(2 * u - 1);
+      const tier = Math.min(lastTier, Math.floor((1 - depth) * colors.length));
+      setPixel(canvas, x, y, colors[tier] as RGBA);
+    }
+  }
+  return canvas;
+}
+
 /**
  * Deterministic renderer for the trained particle-emitter family. Each
  * particle consumes the same four RNG draws in order, so raising `count`
  * keeps existing particles stable — which makes the parameter landscape
  * kind to coordinate descent. Colors cool from the ramp's hot end toward its
- * cool end with particle age and distance from the emitter.
+ * cool end with particle age and distance from the emitter. When the slash
+ * blade parameters are active (`arcRadius`, `arcThickness`, and `arcSpan` all
+ * non-zero) the frame is the crescent blade instead of particles and core.
  */
 export function renderTrainedFrames(
   params: TrainedEffectParams,
@@ -142,9 +234,14 @@ export function renderTrainedFrames(
   const ox = params.originX * size;
   const oy = params.originY * size;
   const out: PixelGrid[] = [];
+  const arcActive = hasActiveArc(params);
 
   for (let index = 0; index < frames; index += 1) {
     const t = frameTime(index, frames);
+    if (arcActive) {
+      out.push(renderArcFrame(params, size, t, colors, lastTier));
+      continue;
+    }
     const canvas = createCanvas(size, size);
 
     if (params.core > 0 && colors.length > 0) {

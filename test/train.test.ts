@@ -108,6 +108,13 @@ function baseParams(overrides: Partial<TrainedEffectParams> = {}): TrainedEffect
     jitter: 0.25,
     stagger: 0.2,
     life: 1.2,
+    arcX: 0.5,
+    arcY: 0.5,
+    arcRadius: 0,
+    arcStart: 0,
+    arcSpan: 0,
+    arcThickness: 0,
+    arcSkew: 0.5,
     ...overrides,
   };
 }
@@ -130,6 +137,7 @@ function plainModel(
       seed: 1,
       colors: 8,
       alphaThreshold: 128,
+      backgroundKey: null,
       initialLoss: 0.5,
       finalLoss: 0.5,
       score: 0.6,
@@ -243,6 +251,7 @@ describe('trainEffectFromImage', () => {
     expect(model.training.seed).toBe(1);
     expect(model.training.colors).toBe(8);
     expect(model.training.alphaThreshold).toBe(TRAIN_ALPHA_THRESHOLD);
+    expect(model.training.backgroundKey).toBeNull();
 
     const { history, initialLoss, finalLoss, score } = model.training;
     expect(history).toHaveLength(9);
@@ -302,6 +311,156 @@ describe('trainEffectFromImage', () => {
     expect(Object.isFrozen(model.training.history)).toBe(true);
     expect(Object.isFrozen(model.training.history[0])).toBe(true);
     expect(Object.isFrozen(model.training.reference)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Background keying
+// ---------------------------------------------------------------------------
+
+describe('automatic background keying', () => {
+  it('keys out a uniform opaque background and learns only the effect colors', () => {
+    const canvas = createCanvas(16, 16);
+    fillRect(canvas, 0, 0, 16, 16, { r: 1, g: 1, b: 1, a: 255 });
+    fillRect(canvas, 5, 5, 6, 6, { r: 60, g: 200, b: 120, a: 255 });
+
+    const model = trainEffectFromImage(canvas, { epochs: 1 });
+    expect(model.training.backgroundKey).toBe('#010101');
+    expect(model.ramp).toEqual(['#3cc878', '#3cc878']);
+    expect(model.size).toBe(16);
+    expect(model.frames).toBe(1);
+    expect(model.training.reference.layout).toBe('single');
+  });
+
+  it('keeps the background when keyBackground is disabled', () => {
+    const canvas = createCanvas(16, 16);
+    fillRect(canvas, 0, 0, 16, 16, { r: 1, g: 1, b: 1, a: 255 });
+    fillRect(canvas, 5, 5, 6, 6, { r: 60, g: 200, b: 120, a: 255 });
+
+    const model = trainEffectFromImage(canvas, { epochs: 1, keyBackground: false });
+    expect(model.training.backgroundKey).toBeNull();
+    expect(model.ramp).toEqual(['#3cc878', '#010101']);
+  });
+
+  it('leaves images with a non-uniform border untouched', () => {
+    const canvas = createCanvas(8, 8);
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        const offset = (y * 8 + x) * 4;
+        const red = (x + y) % 2 === 0;
+        canvas.data[offset] = red ? 255 : 0;
+        canvas.data[offset + 1] = 0;
+        canvas.data[offset + 2] = red ? 0 : 255;
+        canvas.data[offset + 3] = 255;
+      }
+    }
+
+    const model = trainEffectFromImage(canvas, { epochs: 1 });
+    expect(model.training.backgroundKey).toBeNull();
+    expect(model.ramp).toEqual(['#ff0000', '#0000ff']);
+  });
+
+  it('does not key out an image that is one solid color', () => {
+    const canvas = createCanvas(8, 8);
+    fillRect(canvas, 0, 0, 8, 8, { r: 171, g: 205, b: 239, a: 255 });
+
+    const model = trainEffectFromImage(canvas, { epochs: 1 });
+    expect(model.training.backgroundKey).toBeNull();
+    expect(model.ramp).toEqual(['#abcdef', '#abcdef']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Slash blade training
+// ---------------------------------------------------------------------------
+
+const SLASH_PARAMS: Partial<TrainedEffectParams> = {
+  arcX: 0.35,
+  arcY: 0.45,
+  arcRadius: 0.4,
+  arcStart: 0.2,
+  arcSpan: -0.32,
+  arcThickness: 0.22,
+  arcSkew: 0.35,
+};
+
+function onOpaqueBackground(frame: PixelGrid, color: RGBA): PixelGrid {
+  const canvas = createCanvas(frame.width, frame.height);
+  fillRect(canvas, 0, 0, frame.width, frame.height, color);
+  for (let offset = 0; offset < frame.data.length; offset += 4) {
+    if ((frame.data[offset + 3] ?? 0) >= 128) {
+      canvas.data[offset] = frame.data[offset] ?? 0;
+      canvas.data[offset + 1] = frame.data[offset + 1] ?? 0;
+      canvas.data[offset + 2] = frame.data[offset + 2] ?? 0;
+      canvas.data[offset + 3] = 255;
+    }
+  }
+  return canvas;
+}
+
+describe('slash blade training', () => {
+  it('fits a single-frame crescent slash reference', () => {
+    const source = sourceModel(SLASH_PARAMS, { structure: 'slash', frames: 1 });
+    const reference = renderTrainedEffect(source)[0] as PixelGrid;
+    const model = trainEffectFromImage(reference, { name: 'slash-fit', epochs: 8 });
+
+    expect(model.training.backgroundKey).toBeNull();
+    expect(model.structure).toBe('slash');
+    expect(model.size).toBe(SIZE);
+    expect(model.frames).toBe(1);
+    expect(model.training.reference.layout).toBe('single');
+    expect(model.training.score).toBeGreaterThan(0.75);
+    expect(model.training.finalLoss).toBeLessThan(model.training.initialLoss);
+    expect(model.params.arcRadius).toBeGreaterThan(0);
+    expect(model.params.arcThickness).toBeGreaterThan(0);
+    expect(model.params.arcSpan).not.toBe(0);
+    const fitted = renderTrainedEffect(model)[0] as PixelGrid;
+    expect(maskIoU(reference, fitted)).toBeGreaterThan(0.65);
+
+    // The saved JSON form round-trips through the validator unchanged.
+    expect(validateTrainedEffectModel(JSON.parse(JSON.stringify(model)))).toEqual(model);
+  });
+
+  it('keys an opaque background before fitting the slash blade', () => {
+    const source = sourceModel(SLASH_PARAMS, { structure: 'slash', frames: 1 });
+    const reference = onOpaqueBackground(renderTrainedEffect(source)[0] as PixelGrid, {
+      r: 1,
+      g: 1,
+      b: 1,
+      a: 255,
+    });
+    const model = trainEffectFromImage(reference, { name: 'slash-keyed', epochs: 8 });
+
+    expect(model.training.backgroundKey).toBe('#010101');
+    expect(model.structure).toBe('slash');
+    expect(model.ramp).not.toContain('#010101');
+    expect(model.training.score).toBeGreaterThan(0.75);
+    const fitted = renderTrainedEffect(model)[0] as PixelGrid;
+    expect(maskIoU(renderTrainedEffect(source)[0] as PixelGrid, fitted)).toBeGreaterThan(0.65);
+
+    const reloaded = validateTrainedEffectModel(JSON.parse(JSON.stringify(model)));
+    expect(reloaded).toEqual(model);
+    expect(reloaded.training.backgroundKey).toBe('#010101');
+  });
+
+  it('animates the blade by sweeping, fading, and ending empty', () => {
+    const model = validateTrainedEffectModel(
+      plainModel(SLASH_PARAMS, { structure: 'slash', frames: 6 }),
+    );
+    const frames = renderTrainedEffect(model);
+    expect(frames).toHaveLength(6);
+    const areas = frames.map((frame) => {
+      let count = 0;
+      for (let offset = 3; offset < frame.data.length; offset += 4) {
+        if ((frame.data[offset] ?? 0) >= 128) count += 1;
+      }
+      return count;
+    });
+    expect(areas[0]).toBeGreaterThan(0);
+    expect(areas[areas.length - 1]).toBe(0);
+    expect(areas[2]).toBeGreaterThan(areas[0] as number);
+    expect(areas[4]).toBeLessThan(areas[2] as number);
+    expect(frameListsEqual(frames, renderTrainedEffect(model, { seed: 99 }))).toBe(true);
   });
 });
 
@@ -581,6 +740,14 @@ describe('training input validation', () => {
     );
   });
 
+  it('rejects a non-boolean keyBackground', () => {
+    expectThrow(
+      () => trainEffectFromImage(stripFixture(), { keyBackground: 'yes' as unknown as boolean }),
+      TypeError,
+      /^keyBackground must be a boolean \(received yes\)\.$/,
+    );
+  });
+
   const CASES: ReadonlyArray<{ options: TrainingOptions; error: RegExp }> = [
     { options: { epochs: 0 }, error: /^epochs must be an integer between 1 and 32 \(received 0\)\.$/ },
     { options: { epochs: 33 }, error: /^epochs must be an integer between 1 and 32 \(received 33\)\.$/ },
@@ -683,9 +850,9 @@ describe('validateTrainedEffectModel', () => {
     expectThrow(() => validateTrainedEffectModel(null), TypeError, /^Trained model must be an object\.$/);
     expectThrow(() => validateTrainedEffectModel([]), TypeError, /^Trained model must be an object\.$/);
     expectThrow(
-      () => validateTrainedEffectModel(withField('version', 2)),
+      () => validateTrainedEffectModel(withField('version', 3)),
       RangeError,
-      /^Unsupported trained model version 2 \(expected 1\)\.$/,
+      /^Unsupported trained model version 3 \(expected 2\)\.$/,
     );
     expectThrow(
       () => validateTrainedEffectModel(withField('name', 'Bad Name')),
@@ -710,7 +877,7 @@ describe('validateTrainedEffectModel', () => {
     expectThrow(
       () => validateTrainedEffectModel(withField('structure', 'vortex')),
       RangeError,
-      /^Trained model structure must be one of: burst, ring, plume, cone, static \(received vortex\)\.$/,
+      /^Trained model structure must be one of: burst, ring, plume, cone, slash, static \(received vortex\)\.$/,
     );
     expectThrow(
       () => validateTrainedEffectModel(withField('ramp', 'fire')),
@@ -772,6 +939,21 @@ describe('validateTrainedEffectModel', () => {
       RangeError,
       /^Trained model param "streak" must be a finite number \(received loud\)\.$/,
     );
+    expectThrow(
+      () => validateTrainedEffectModel(withParams({ arcRadius: 2 })),
+      RangeError,
+      /^Trained model param "arcRadius" must be between 0 and 1\.6 \(received 2\)\.$/,
+    );
+    expectThrow(
+      () => validateTrainedEffectModel(withParams({ arcSpan: 1 })),
+      RangeError,
+      /^Trained model param "arcSpan" must be between -0\.8 and 0\.8 \(received 1\)\.$/,
+    );
+    expectThrow(
+      () => validateTrainedEffectModel(withParams({ arcStart: -0.5 })),
+      RangeError,
+      /^Trained model param "arcStart" must be between 0 and 1 \(received -0\.5\)\.$/,
+    );
   });
 
   it('rejects malformed training blocks', () => {
@@ -810,6 +992,19 @@ describe('validateTrainedEffectModel', () => {
       RangeError,
       /^Trained model training\.finalLoss must be a finite number \(received NaN\)\.$/,
     );
+    expectThrow(
+      () => validateTrainedEffectModel(withTraining({ backgroundKey: 42 })),
+      TypeError,
+      /^Trained model training\.backgroundKey must be a hex color string or null \(received 42\)\.$/,
+    );
+    expectThrow(
+      () => validateTrainedEffectModel(withTraining({ backgroundKey: 'zzz' })),
+      Error,
+      /^Trained model training\.backgroundKey must be a hex color like #010101 \(received "zzz"\)\.$/,
+    );
+    expect(
+      validateTrainedEffectModel(withTraining({ backgroundKey: '#ABC' })).training.backgroundKey,
+    ).toBe('#aabbcc');
     expectThrow(
       () => validateTrainedEffectModel(withReference({ frames: 5 })),
       RangeError,
@@ -881,9 +1076,9 @@ describe('renderTrainedEffect and generateTrainedEffect', () => {
       /^options must be an object\.$/,
     );
     expectThrow(
-      () => renderTrainedEffect({ ...model, version: 2 } as unknown as TrainedEffectModel),
+      () => renderTrainedEffect({ ...model, version: 3 } as unknown as TrainedEffectModel),
       RangeError,
-      /^Unsupported trained model version 2 \(expected 1\)\.$/,
+      /^Unsupported trained model version 3 \(expected 2\)\.$/,
     );
     expectThrow(
       () => generateTrainedEffect(null as unknown as TrainedEffectModel),

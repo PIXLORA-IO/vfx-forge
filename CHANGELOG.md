@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-28
+
+### Added
+
+- **Automatic background keying for self-training** — reference art exported on a flat opaque backdrop no longer pollutes the learned ramp or mask:
+  - When at most 2% of pixels are transparent (`alpha < alphaThreshold`), the trainer inspects the 1 px border ring; if at least 85% of it matches one color (Euclidean RGB distance `<= 24`, `BACKGROUND_KEY_TOLERANCE`), every opaque pixel within that distance is keyed to fully transparent before layout inference, ramp learning, and mask analysis. Images with existing transparency, a non-uniform border, or nothing left after keying are trained untouched. New `TrainingOptions.keyBackground` (default `true`) disables keying.
+  - `TrainedModelTraining.backgroundKey` records the keyed color as lowercase `#rrggbb` or `null`; the CLI `--train` log line inserts `keyed background #rrggbb, ` before `reference ...`, and `--json` train summaries add `backgroundKey` to the `training` block.
+- **`slash` structure and arc parameters** — a sixth motion structure for crescent slash art:
+  - Seven new normalized arc parameters in `TrainedEffectParams` / `TRAINED_PARAM_SPECS`: `arcX`, `arcY`, `arcRadius`, `arcStart`, `arcSpan`, `arcThickness`, and `arcSkew`. When `arcRadius > 0`, `arcThickness > 0`, and `arcSpan != 0`, the trained renderer draws only a swept crescent blade: it grows in, sweeps along the fitted arc, thins from its trailing end, and fades out, with depth shading across its thickness set by `arcThickness` and `arcSkew`. Slash frames are pure geometry and identical for every seed.
+  - Reference analysis fits a circle through the two tips and the bulge of the widest frame's mask (`fitArcGuess`), derives start, span, thickness, and skew from radial bin spreads, and makes `slash` the default starting guess for single-frame crescents. The `slash` candidate joins `burst`, `ring`, `plume`, `cone`, and `static` in the deterministic multi-start search.
+
+### Changed
+
+- Trained model format is now version `2` (`TRAINED_MODEL_VERSION = 2`): `structure` accepts `slash`, `params` require the 7 arc fields, and `training` requires `backgroundKey`. Saved version `1` models are rejected with `Unsupported trained model version 1 (expected 2).`; `validateTrainedEffectModel` validates `backgroundKey` (hex color normalized to lowercase, or `null`) and the arc parameter bounds.
+- `README.md`: self-training quick start, feature bullet, CLI option/output/log/JSON reference, and the "Self-training from a reference image" guide cover automatic background keying, the `slash` structure, arc parameters, model version `2`, and the `keyBackground` option; API reference and test counts updated.
+- `CONTRIBUTING.md`: project layout notes for `train-reference.ts` / `trained-render.ts`, the self-training test summary, and the release tag example updated.
+- Bumped version to `1.5.0` (`package.json`, `package-lock.json`, `src/version.ts`).
+- Test suite grew from 321 to 330 tests across 9 suites (background keying, slash training, arc parameter and `backgroundKey` validation, and model version `2` expectations in `test/train.test.ts` and `test/cli.test.ts`).
+
 ## [1.4.0] - 2026-12-27
 
 ### Added
@@ -93,7 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "New effect request" GitHub issue template and the CONTRIBUTING guide.
 - 195 tests across 6 suites.
 
-[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.5.0
 [1.4.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.4.0
 [1.3.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.3.0
 [1.2.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.2.0

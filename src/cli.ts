@@ -114,6 +114,7 @@ export interface TrainModelSummary {
   initialLoss: number;
   finalLoss: number;
   score: number;
+  backgroundKey: string | null;
   reference: TrainedEffectReference;
 }
 
@@ -609,12 +610,16 @@ function runTrain(opts: CommandOptions, ctx: RunContext): TrainSummary {
   writeFileSync(modelPath, `${JSON.stringify(model, null, 2)}\n`, 'utf8');
 
   const reference = model.training.reference;
+  const keyLabel =
+    model.training.backgroundKey === null
+      ? ''
+      : `keyed background ${model.training.backgroundKey}, `;
   ctx.log(
     `trained ${model.name} from ${displayPath(imagePath, ctx.cwd)}: ${model.structure} structure, ` +
       `${model.training.epochs} epoch${model.training.epochs === 1 ? '' : 's'}, ` +
       `loss ${model.training.initialLoss.toFixed(4)} -> ${model.training.finalLoss.toFixed(4)}, ` +
       `score ${model.training.score.toFixed(4)}, ${model.ramp.length} colors, ` +
-      `reference ${reference.frames} frame${reference.frames === 1 ? '' : 's'} (${reference.layout})`,
+      `${keyLabel}reference ${reference.frames} frame${reference.frames === 1 ? '' : 's'} (${reference.layout})`,
   );
   logEffectOutput(ctx, model.name, outputDir, result, written);
   ctx.log(`Wrote ${displayPath(modelPath, ctx.cwd)}`);
@@ -634,6 +639,7 @@ function runTrain(opts: CommandOptions, ctx: RunContext): TrainSummary {
       initialLoss: model.training.initialLoss,
       finalLoss: model.training.finalLoss,
       score: model.training.score,
+      backgroundKey: model.training.backgroundKey,
       reference: { ...reference },
     },
   };
@@ -744,7 +750,7 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
     .option('--gif', 'also write an animated preview.gif at the effect fps', false)
     .option(
       '--train <image.png>',
-      'self-train an effect from a reference PNG (single frame, strip, grid, or gutter layout) and write training.json next to the output',
+      'self-train an effect from a reference PNG (single frame, strip, grid, or gutter layout); a uniform opaque background is keyed out, and training.json is written next to the output',
     )
     .option('--train-name <slug>', 'slug for the trained effect (default: derived from the image file name)')
     .option('--train-epochs <n>', `optimization epochs for --train, ${MIN_TRAIN_EPOCHS}-${MAX_TRAIN_EPOCHS} (default 8)`)
