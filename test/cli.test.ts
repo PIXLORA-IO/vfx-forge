@@ -1162,7 +1162,7 @@ const CLI_FIRE = ['#fff8dc', '#ffe066', '#ffb020', '#f26522', '#b32424', '#5c1a1
 /** 144x24 strip of six 24x24 frames rendered from a known emitter model. */
 function referenceStripImage(): PixelGrid {
   const model = validateTrainedEffectModel({
-    version: 2,
+    version: 3,
     name: 'cli-probe',
     size: 24,
     frames: 6,
@@ -1194,6 +1194,9 @@ function referenceStripImage(): PixelGrid {
       arcSpan: 0,
       arcThickness: 0,
       arcSkew: 0.5,
+      tail: 0,
+      flameWidth: 0,
+      flicker: 0,
     },
     training: {
       epochs: 1,
@@ -1236,7 +1239,7 @@ const CLI_SLASH = ['#e0fbdd', '#a4efc2', '#57c893', '#216344'];
 /** 24x24 opaque #010101 square with a green crescent slash rendered on top. */
 function slashReferenceImage(): PixelGrid {
   const model = validateTrainedEffectModel({
-    version: 2,
+    version: 3,
     name: 'slash-probe',
     size: 24,
     frames: 1,
@@ -1268,6 +1271,9 @@ function slashReferenceImage(): PixelGrid {
       arcSpan: -0.32,
       arcThickness: 0.22,
       arcSkew: 0.35,
+      tail: 0,
+      flameWidth: 0,
+      flicker: 0,
     },
     training: {
       epochs: 1,
@@ -1302,6 +1308,105 @@ function slashReferenceImage(): PixelGrid {
     }
   }
   return canvas;
+}
+
+/** Trimmed 4-frame comet strip: each frame cropped to its content and gap-separated. */
+function cometTrimmedStripImage(): PixelGrid {
+  const model = validateTrainedEffectModel({
+    version: 3,
+    name: 'comet-probe',
+    size: 24,
+    frames: 4,
+    structure: 'comet',
+    ramp: CLI_FIRE,
+    params: {
+      count: 1,
+      originX: 0.25,
+      originY: 0.5,
+      aim: 0,
+      spread: 1,
+      speed: 0,
+      innerRadius: 0,
+      ease: 0,
+      driftX: 0,
+      driftY: 0,
+      bend: 0,
+      sizeStart: 0.16,
+      sizeEnd: 0.07,
+      core: 0,
+      streak: 0,
+      jitter: 0,
+      stagger: 0,
+      life: 1,
+      arcX: 0.5,
+      arcY: 0.5,
+      arcRadius: 0,
+      arcStart: 0,
+      arcSpan: 0,
+      arcThickness: 0,
+      arcSkew: 0.5,
+      tail: 0.7,
+      flameWidth: 0.3,
+      flicker: 0.5,
+    },
+    training: {
+      epochs: 1,
+      seed: 1,
+      colors: 6,
+      alphaThreshold: 128,
+      backgroundKey: null,
+      initialLoss: 0.5,
+      finalLoss: 0.5,
+      score: 0.6,
+      history: [{ epoch: 0, loss: 0.5 }],
+      reference: {
+        width: 24,
+        height: 96,
+        frames: 4,
+        columns: 1,
+        rows: 4,
+        cellSize: 24,
+        layout: 'strip',
+      },
+    },
+  });
+  const frames = renderTrainedEffect(model);
+  const boxes = frames.map((frame) => {
+    let minX = frame.width;
+    let minY = frame.height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < frame.height; y += 1) {
+      for (let x = 0; x < frame.width; x += 1) {
+        if ((frame.data[(y * frame.width + x) * 4 + 3] ?? 0) < 128) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    return { frame, minX, minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  });
+  const gap = 3;
+  const stripWidth = boxes.reduce((sum, box) => sum + box.width, 0) + gap * (boxes.length - 1);
+  const stripHeight = Math.max(...boxes.map((box) => box.height));
+  const strip = createCanvas(stripWidth, stripHeight);
+  let cursor = 0;
+  for (const box of boxes) {
+    const offsetY = Math.floor((stripHeight - box.height) / 2);
+    for (let y = 0; y < box.height; y += 1) {
+      for (let x = 0; x < box.width; x += 1) {
+        const source = ((box.minY + y) * box.frame.width + box.minX + x) * 4;
+        const target = ((offsetY + y) * stripWidth + cursor + x) * 4;
+        strip.data[target] = box.frame.data[source] as number;
+        strip.data[target + 1] = box.frame.data[source + 1] as number;
+        strip.data[target + 2] = box.frame.data[source + 2] as number;
+        strip.data[target + 3] = box.frame.data[source + 3] as number;
+      }
+    }
+    cursor += box.width + gap;
+  }
+  return strip;
 }
 
 describe('self-training (--train / --model)', () => {
@@ -1487,7 +1592,7 @@ describe('self-training (--train / --model)', () => {
     expect(result.stderr).toBe('');
     const lines = result.stdout.trimEnd().split('\n');
     expect(lines[0]).toMatch(
-      /^trained reference from reference\.png: (?:burst|ring|plume|cone|slash|static) structure, 1 epoch, loss \d+\.\d{4} -> \d+\.\d{4}, score \d+\.\d{4}, \d+ colors, reference 6 frames \(strip\)$/,
+      /^trained reference from reference\.png: (?:burst|ring|plume|cone|comet|slash|static) structure, 1 epoch, loss \d+\.\d{4} -> \d+\.\d{4}, score \d+\.\d{4}, \d+ colors, reference 6 frames \(strip\)$/,
     );
     expect(lines).toContain(`Wrote ${path.join('out', 'sheet.png')}`);
     expect(lines).toContain(`Wrote ${path.join('out', 'training.json')}`);
@@ -1527,6 +1632,43 @@ describe('self-training (--train / --model)', () => {
     expect(textResult.stdout.split('\n')[0]).toMatch(
       /^trained slash from slash\.png: slash structure, 1 epoch, loss \d+\.\d{4} -> \d+\.\d{4}, score \d+\.\d{4}, \d+ colors, keyed background #010101, reference 1 frame \(single\)$/,
     );
+  });
+
+  it('trains a trimmed comet strip and reports the comet structure and trimmed layout', async () => {
+    const cwd = freshDir();
+    const referencePath = path.join(cwd, 'comet.png');
+    writePngFile(referencePath, cometTrimmedStripImage());
+
+    const result = await run(
+      ['--train', 'comet.png', '--train-epochs', '4', '--train-colors', '6', '--json'],
+      cwd,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    const output = parseJson<TrainSummary>(result.stdout).outputs[0]!;
+    expect(output.effect).toBe('comet');
+    expect(output.training.structure).toBe('comet');
+    expect(output.training.size).toBe(20);
+    expect(output.training.frames).toBe(4);
+    expect(output.training.score).toBeGreaterThan(0.75);
+    expect(output.training.reference).toEqual({
+      width: 66,
+      height: 16,
+      frames: 4,
+      columns: 4,
+      rows: 1,
+      cellSize: 20,
+      layout: 'trimmed',
+    });
+
+    const expectedModel = trainEffectFromImage(readPngFile(referencePath), {
+      name: 'comet',
+      epochs: 4,
+      colors: 6,
+    });
+    expect(
+      parseJson<TrainedEffectModel>(readFileSync(path.join(cwd, 'comet-1', 'training.json'), 'utf8')),
+    ).toEqual(expectedModel);
   });
 
   it('regenerates from a saved training.json with --model and generation options', async () => {
@@ -1630,7 +1772,7 @@ describe('self-training (--train / --model)', () => {
     const cwd = freshDir();
     const referencePath = path.join(cwd, 'reference.png');
     writePngFile(referencePath, referenceStripImage());
-    writeFileSync(path.join(cwd, 'bad.json'), '{"version":3}', 'utf8');
+    writeFileSync(path.join(cwd, 'bad.json'), '{"version":2}', 'utf8');
     writeFileSync(path.join(cwd, 'broken.json'), '{not json', 'utf8');
     writeFileSync(path.join(cwd, 'not-a-png.png'), 'hello', 'utf8');
     const model = trainEffectFromImage(readPngFile(referencePath), { epochs: 1 });
@@ -1688,7 +1830,7 @@ describe('self-training (--train / --model)', () => {
       },
       {
         args: ['--model', 'bad.json'],
-        error: 'vfx-forge: error: Unsupported trained model version 3 (expected 2).\n',
+        error: 'vfx-forge: error: Unsupported trained model version 2 (expected 3).\n',
       },
       {
         args: ['--train', '.'],

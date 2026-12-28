@@ -750,7 +750,7 @@ export async function runCli(argv: string[], io: CliIO = {}): Promise<number> {
     .option('--gif', 'also write an animated preview.gif at the effect fps', false)
     .option(
       '--train <image.png>',
-      'self-train an effect from a reference PNG (single frame, strip, grid, or gutter layout); a uniform opaque background is keyed out, and training.json is written next to the output',
+      'self-train an effect from a reference PNG (single frame, strip, grid, gutter, or trimmed strip layout); a uniform opaque background is keyed out, and training.json is written next to the output',
     )
     .option('--train-name <slug>', 'slug for the trained effect (default: derived from the image file name)')
     .option('--train-epochs <n>', `optimization epochs for --train, ${MIN_TRAIN_EPOCHS}-${MAX_TRAIN_EPOCHS} (default 8)`)

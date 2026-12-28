@@ -7,7 +7,7 @@ import type { TrainedEffectParams } from './trained-render';
 import type { PixelGrid, RGB } from '../types';
 
 /** How the reference frames were cut out of the source image. */
-export type TrainedEffectLayout = 'single' | 'strip' | 'grid' | 'gutters' | 'explicit';
+export type TrainedEffectLayout = 'single' | 'strip' | 'grid' | 'gutters' | 'trimmed' | 'explicit';
 
 /** What the reference looks like over time, recorded in the model for diagnostics. */
 export interface TrainedEffectReference {
@@ -26,7 +26,7 @@ export interface TrainedEffectReference {
 }
 
 /** Motion family guessed from the reference; it seeds the initial parameters. */
-export type TrainedEffectStructure = 'burst' | 'ring' | 'plume' | 'cone' | 'slash' | 'static';
+export type TrainedEffectStructure = 'burst' | 'ring' | 'plume' | 'cone' | 'comet' | 'slash' | 'static';
 
 /** Slash blade parameters inferred from the reference mask. */
 export interface ArcGuess {
@@ -39,12 +39,31 @@ export interface ArcGuess {
   arcSkew: number;
 }
 
+/** Directional flame parameters inferred from the widest reference frame. */
+export interface CometGuess {
+  originX: number;
+  originY: number;
+  /** Tail direction in turns (0 right, 0.25 down). */
+  aim: number;
+  /** Head radius at the first frame and at the last frame as canvas fractions. */
+  sizeStart: number;
+  sizeEnd: number;
+  /** Tail length beyond the head and maximum flame half-width as canvas fractions. */
+  tail: number;
+  flameWidth: number;
+  flicker: number;
+}
+
 /** Euclidean RGB distance within which a pixel matches the keyed background color. */
 export const BACKGROUND_KEY_TOLERANCE = 24;
 /** Share of the border ring that must match the dominant opaque color before keying. */
 const BACKGROUND_BORDER_SHARE = 0.85;
 /** Images with more transparent pixels than this keep their own alpha channel. */
 const BACKGROUND_TRANSPARENT_SHARE = 0.02;
+/** Empty cells separating trimmed frames; narrower gaps stay inside one frame (detached sparks). */
+const TRIMMED_STRIP_SPLIT_GAP = 2;
+/** Minimum long-to-short aspect ratio before a transparent strip is cut on its long axis. */
+const TRIMMED_STRIP_MIN_ASPECT = 1.5;
 const TAU = Math.PI * 2;
 const ARC_FIT_BINS = 12;
 const ARC_FIT_MIN_SPAN = 0.05;
@@ -343,11 +362,100 @@ function splitByGutters(image: PixelGrid, alphaThreshold: number): GutterGrid | 
   return { boxes, columns, rows: bands.length };
 }
 
+/** Merges runs separated by fewer than `minGap` empty cells. */
+function mergeRuns(found: Array<[number, number]>, minGap: number): Array<[number, number]> {
+  const merged: Array<[number, number]> = [];
+  for (const [start, end] of found) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && start - last[1] < minGap) {
+      last[1] = end;
+    } else {
+      merged.push([start, end]);
+    }
+  }
+  return merged;
+}
+
+interface TrimmedStrip {
+  boxes: GutterBox[];
+  /** True when the frames sit side by side (horizontal strip). */
+  horizontal: boolean;
+}
+
+/**
+ * Splits a transparent sprite strip whose frames are trimmed to their own
+ * content: frames are separated by at least TRIMMED_STRIP_SPLIT_GAP empty
+ * columns/rows, while narrower gaps (such as 1px between a flame and its
+ * detached sparks) stay inside one frame. Only cuts along the long axis and
+ * only when the image is clearly strip-shaped, so a lone irregular effect is
+ * never shredded into bogus frames.
+ */
+function splitByTrimmedStrip(image: PixelGrid, alphaThreshold: number): TrimmedStrip | null {
+  const { width, height, data } = image;
+  const horizontal = width >= height;
+  const longSide = horizontal ? width : height;
+  const shortSide = horizontal ? height : width;
+  if (longSide < shortSide * TRIMMED_STRIP_MIN_ASPECT) return null;
+  const isOpaque = (x: number, y: number): boolean =>
+    (data[(y * width + x) * 4 + 3] ?? 0) >= alphaThreshold;
+
+  const used = new Uint8Array(longSide);
+  for (let along = 0; along < longSide; along += 1) {
+    for (let across = 0; across < shortSide; across += 1) {
+      const x = horizontal ? along : across;
+      const y = horizontal ? across : along;
+      if (isOpaque(x, y)) {
+        used[along] = 1;
+        break;
+      }
+    }
+  }
+  const groups = mergeRuns(runs(used), TRIMMED_STRIP_SPLIT_GAP);
+  if (groups.length < 2) return null;
+
+  const boxes: GutterBox[] = [];
+  for (const [start, end] of groups) {
+    let minAcross = shortSide;
+    let maxAcross = -1;
+    for (let along = start; along < end; along += 1) {
+      for (let across = 0; across < shortSide; across += 1) {
+        const x = horizontal ? along : across;
+        const y = horizontal ? across : along;
+        if (!isOpaque(x, y)) continue;
+        if (across < minAcross) minAcross = across;
+        if (across > maxAcross) maxAcross = across;
+      }
+    }
+    if (maxAcross < 0) continue;
+    boxes.push(
+      horizontal
+        ? { x: start, y: minAcross, width: end - start, height: maxAcross - minAcross + 1 }
+        : { x: minAcross, y: start, width: maxAcross - minAcross + 1, height: end - start },
+    );
+  }
+  return boxes.length >= 2 ? { boxes, horizontal } : null;
+}
+
+/** Crops each box and centers it in a square canvas of side `side`, resampled to `baseSize`. */
+function centerBoxes(
+  image: PixelGrid,
+  boxes: readonly GutterBox[],
+  side: number,
+  baseSize: number,
+): PixelGrid[] {
+  return boxes.map((box) => {
+    const canvas = createCanvas(side, side);
+    const crop = cropRegion(image, box.x, box.y, box.width, box.height);
+    blit(crop, canvas, Math.floor((side - box.width) / 2), Math.floor((side - box.height) / 2));
+    return side === baseSize ? canvas : resampleNearestSquare(canvas, baseSize);
+  });
+}
+
 /**
  * Cuts a reference image into square frames at the shared working size
- * (clamped to 8-128). Explicit hints win; otherwise gutters, strips, and
- * square images are inferred conservatively and anything ambiguous is an
- * error that asks for hints.
+ * (clamped to 8-128). Explicit hints win; otherwise gutters, strips, trimmed
+ * strips, and square images are inferred conservatively and anything
+ * ambiguous is an error that asks for hints.
  */
 export function splitReferenceFrames(image: PixelGrid, hints: ReferenceHints): SplitReference {
   const { width, height } = image;
@@ -484,12 +592,7 @@ export function splitReferenceFrames(image: PixelGrid, hints: ReferenceHints): S
       ...gutters.boxes.map((box) => Math.max(box.width, box.height)),
     );
     const baseSize = clamp(commonSide, MIN_SIZE, MAX_SIZE);
-    const frames = gutters.boxes.map((box) => {
-      const canvas = createCanvas(commonSide, commonSide);
-      const crop = cropRegion(image, box.x, box.y, box.width, box.height);
-      blit(crop, canvas, Math.floor((commonSide - box.width) / 2), Math.floor((commonSide - box.height) / 2));
-      return commonSide === baseSize ? canvas : resampleNearestSquare(canvas, baseSize);
-    });
+    const frames = centerBoxes(image, gutters.boxes, commonSide, baseSize);
     return make(frames, gutters.columns, gutters.rows, commonSide, 'gutters');
   }
 
@@ -518,6 +621,24 @@ export function splitReferenceFrames(image: PixelGrid, hints: ReferenceHints): S
     }
     const baseSize = clamp(width, MIN_SIZE, MAX_SIZE);
     return make(extractGridCells(image, 1, count, width, baseSize), 1, count, width, 'strip');
+  }
+  const trimmed = splitByTrimmedStrip(image, alphaThreshold);
+  if (trimmed !== null) {
+    if (trimmed.boxes.length > MAX_FRAMES) {
+      throw new RangeError(
+        `Reference layout has ${trimmed.boxes.length} frames; at most ${MAX_FRAMES} frames are supported.`,
+      );
+    }
+    const commonSide = Math.max(...trimmed.boxes.map((box) => Math.max(box.width, box.height)));
+    const baseSize = clamp(commonSide, MIN_SIZE, MAX_SIZE);
+    const frames = centerBoxes(image, trimmed.boxes, commonSide, baseSize);
+    return make(
+      frames,
+      trimmed.horizontal ? frames.length : 1,
+      trimmed.horizontal ? 1 : frames.length,
+      commonSide,
+      'trimmed',
+    );
   }
   throw new RangeError(
     `Could not infer a frame layout from the ${width}x${height} reference image. Pass frameSize, frames, columns, or rows to describe the sprite grid.`,
@@ -806,14 +927,156 @@ export interface ReferenceAnalysis {
   nextAfterLastTime: number;
   /** Slash blade guess fitted from the widest frame's mask, or null when it has no arc shape. */
   arc: ArcGuess | null;
+  /** Comet flame guess fitted from the widest frame's hot pixels and mask, or null when it is not directional. */
+  comet: CometGuess | null;
+}
+
+/**
+ * Fits a directional flame guess to the widest frame: the head sits at the
+ * centroid of the frame's hottest ramp pixels (ramp[0]), the tail runs along
+ * the mask's principal axis away from the head, its length and width come
+ * from the mask extents along and across that axis, and the time shrink from
+ * the RMS-radius trend across frames. Returns null when the hot pixels are
+ * missing or centered, or when the mask is not elongated.
+ */
+function fitCometGuess(
+  frames: readonly PixelGrid[],
+  targets: readonly MaskStats[],
+  size: number,
+  ramp: readonly string[],
+  alphaThreshold: number,
+): CometGuess | null {
+  if (ramp.length < 2 || ramp[0] === ramp[ramp.length - 1]) return null;
+  let widestIndex = -1;
+  let widest: MaskStats | null = null;
+  for (let index = 0; index < targets.length; index += 1) {
+    const target = targets[index] as MaskStats;
+    if (target.area > 0 && (widest === null || target.area > widest.area)) {
+      widest = target;
+      widestIndex = index;
+    }
+  }
+  if (widest === null || widest.area < 8) return null;
+  const frame = frames[widestIndex];
+  if (frame === undefined) return null;
+
+  const points: Array<[number, number]> = [];
+  for (let y = 0; y < size; y += 1) {
+    const row = y * size;
+    for (let x = 0; x < size; x += 1) {
+      if (widest.mask[row + x] === 1) points.push([x + 0.5, y + 0.5]);
+    }
+  }
+  if (points.length < 8) return null;
+
+  let mx = 0;
+  let my = 0;
+  for (const [x, y] of points) {
+    mx += x;
+    my += y;
+  }
+  mx /= points.length;
+  my /= points.length;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const [x, y] of points) {
+    const dx = x - mx;
+    const dy = y - my;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const axis = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const ax = Math.cos(axis);
+  const ay = Math.sin(axis);
+  let minT = Number.POSITIVE_INFINITY;
+  let maxT = Number.NEGATIVE_INFINITY;
+  let minP = Number.POSITIVE_INFINITY;
+  let maxP = Number.NEGATIVE_INFINITY;
+  for (const [x, y] of points) {
+    const dx = x - mx;
+    const dy = y - my;
+    const t = dx * ax + dy * ay;
+    const p = -dx * ay + dy * ax;
+    if (t < minT) minT = t;
+    if (t > maxT) maxT = t;
+    if (p < minP) minP = p;
+    if (p > maxP) maxP = p;
+  }
+  const extent = maxT - minT;
+  const crossExtent = maxP - minP;
+  if (extent < size * 0.15 || extent < crossExtent * 1.2) return null;
+
+  // Hottest ramp pixels anchor the head (the hot core sits off-center on a comet).
+  const hot = parseHexColor(ramp[0] as string);
+  let hotCount = 0;
+  let hotX = 0;
+  let hotY = 0;
+  const data = frame.data;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const offset = (y * size + x) * 4;
+      if ((data[offset + 3] ?? 0) < alphaThreshold) continue;
+      if (
+        (data[offset] ?? 0) !== hot.r ||
+        (data[offset + 1] ?? 0) !== hot.g ||
+        (data[offset + 2] ?? 0) !== hot.b
+      ) {
+        continue;
+      }
+      hotCount += 1;
+      hotX += x + 0.5;
+      hotY += y + 0.5;
+    }
+  }
+  if (hotCount < 4 || hotCount > widest.area * 0.6) return null;
+  const hx = hotX / hotCount;
+  const hy = hotY / hotCount;
+  const tHot = (hx - mx) * ax + (hy - my) * ay;
+  const mid = (minT + maxT) / 2;
+  if (Math.abs(tHot - mid) < extent * 0.12) return null;
+  const direction = mid >= tHot ? 1 : -1;
+  const tailPx = ((direction > 0 ? maxT : minT) - tHot) * direction;
+  if (tailPx < size * 0.1) return null;
+
+  let first: MaskStats | null = null;
+  let last: MaskStats | null = null;
+  for (const target of targets) {
+    if (target.area === 0) continue;
+    if (first === null) first = target;
+    last = target;
+  }
+  const shrink =
+    first !== null && last !== null && first.rms > 0 ? last.rms / first.rms : 1;
+  const headFrac = Math.sqrt(hotCount / Math.PI) / size;
+  const sizeStart = clamp(headFrac * 1.15, 0.02, 0.35);
+  const sizeEnd = clamp(sizeStart * clamp(shrink, 0.2, 2), 0, 0.4);
+
+  return {
+    originX: clamp(hx / size, 0, 1),
+    originY: clamp(hy / size, 0, 1),
+    aim: normalizedTurn(Math.atan2(ay * direction, ax * direction) / TAU),
+    sizeStart,
+    sizeEnd,
+    tail: clamp(tailPx / size, 0.05, 1.6),
+    flameWidth: clamp(crossExtent / 2 / size, 0.03, 0.6),
+    flicker: 0.6,
+  };
 }
 
 /** Measures the reference masks over time and guesses the effect's motion family. */
-export function analyzeReference(targets: readonly MaskStats[], size: number): ReferenceAnalysis {
-  const frames = targets.length;
+export function analyzeReference(
+  targets: readonly MaskStats[],
+  size: number,
+  frames: readonly PixelGrid[],
+  ramp: readonly string[],
+  alphaThreshold: number,
+): ReferenceAnalysis {
+  const framesCount = targets.length;
   const cellArea = size * size;
   const nonEmpty: number[] = [];
-  for (let index = 0; index < frames; index += 1) {
+  for (let index = 0; index < framesCount; index += 1) {
     if ((targets[index] as MaskStats).area > 0) nonEmpty.push(index);
   }
 
@@ -832,7 +1095,7 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
   const lastIndex = nonEmpty[nonEmpty.length - 1];
   const first = firstIndex === undefined ? null : (targets[firstIndex] as MaskStats);
   const last = lastIndex === undefined ? null : (targets[lastIndex] as MaskStats);
-  const timeOf = (index: number): number => (frames <= 1 ? 0.5 : index / (frames - 1));
+  const timeOf = (index: number): number => (framesCount <= 1 ? 0.5 : index / (framesCount - 1));
 
   const originX = first === null ? 0.5 : first.cx / size;
   const originY = first === null ? 0.5 : first.cy / size;
@@ -841,9 +1104,10 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
   const firstCoverage = first === null ? 0 : first.area / cellArea;
   const lastNonEmptyTime = lastIndex === undefined ? 0 : timeOf(lastIndex);
   const nextAfterLastTime =
-    lastIndex === undefined ? 1 : lastIndex + 1 < frames ? timeOf(lastIndex + 1) : 1;
+    lastIndex === undefined ? 1 : lastIndex + 1 < framesCount ? timeOf(lastIndex + 1) : 1;
 
   const arc = fitArcGuess(targets, size);
+  const comet = fitCometGuess(frames, targets, size, ramp, alphaThreshold);
   let structure: TrainedEffectStructure = 'static';
   if (nonEmpty.length >= 2) {
     const travel = Math.hypot(motionX, motionY);
@@ -851,6 +1115,8 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
       structure = 'cone';
     } else if (motionY <= -0.08 && Math.abs(motionX) < 0.15) {
       structure = 'plume';
+    } else if (comet !== null) {
+      structure = 'comet';
     } else {
       // A thin ring is hollow at its widest and already hollow on its first
       // frame; a burst starts solid (core) and fills, even if it breaks up later.
@@ -870,7 +1136,7 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
 
   return {
     structure,
-    frames,
+    frames: framesCount,
     nonEmptyFrames: nonEmpty.length,
     originX,
     originY,
@@ -883,6 +1149,7 @@ export function analyzeReference(targets: readonly MaskStats[], size: number): R
     lastNonEmptyTime,
     nextAfterLastTime,
     arc,
+    comet,
   };
 }
 
@@ -894,7 +1161,7 @@ export interface TrainedParamCandidate {
 
 /**
  * Builds starting parameters for every motion structure the trainer can
- * express (burst, ring, plume, cone, slash, static) from the reference
+ * express (burst, ring, plume, cone, comet, slash, static) from the reference
  * analysis, with the classified structure first. These are educated guesses
  * only: the trainer renders every candidate, keeps the lowest-loss one, and
  * the optimizer refines it, so a misclassified reference still lands on a
@@ -933,6 +1200,9 @@ export function initialParamCandidates(analysis: ReferenceAnalysis): TrainedPara
     arcSpan: 0,
     arcThickness: 0,
     arcSkew: 0.5,
+    tail: 0,
+    flameWidth: 0,
+    flicker: 0,
   };
 
   // Static: a compact blob plus a fading core disc.
@@ -1045,6 +1315,35 @@ export function initialParamCandidates(analysis: ReferenceAnalysis): TrainedPara
     },
   };
 
+  // Comet: a directional flame whose head sits on the hottest pixels of the
+  // widest frame and whose tail runs away from the head. Like the slash it
+  // draws pure geometry, so the emitter stays parked when the guess is
+  // missing (tail/flameWidth 0 keeps the comet branch off).
+  const comet = analysis.comet;
+  const candidateComet: TrainedParamCandidate = {
+    structure: 'comet',
+    params: {
+      ...base,
+      ...(comet ?? {}),
+      count: 1,
+      originX: comet?.originX ?? 0.5,
+      originY: comet?.originY ?? 0.5,
+      aim: comet?.aim ?? 0,
+      speed: 0,
+      ease: 0,
+      sizeStart: comet?.sizeStart ?? 0.02,
+      sizeEnd: comet?.sizeEnd ?? 0.02,
+      core: 0,
+      streak: 0,
+      jitter: 0,
+      stagger: 0,
+      life: tailLife,
+      tail: comet?.tail ?? 0,
+      flameWidth: comet?.flameWidth ?? 0,
+      flicker: comet?.flicker ?? 0,
+    },
+  };
+
   // Slash: a crescent blade swept around a circle fitted through the tips
   // and bulge of the widest frame. The arc branch draws only the blade, so
   // the emitter fields stay neutral (a single parked particle keeps the
@@ -1075,10 +1374,11 @@ export function initialParamCandidates(analysis: ReferenceAnalysis): TrainedPara
     ring: candidateRing,
     plume: candidatePlume,
     cone: candidateCone,
+    comet: candidateComet,
     slash: candidateSlash,
     static: candidateStatic,
   };
-  const order: TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'slash', 'static'];
+  const order: TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'comet', 'slash', 'static'];
   return [
     candidates[analysis.structure],
     ...order

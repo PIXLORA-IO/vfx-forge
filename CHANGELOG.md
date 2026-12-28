@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-28
+
+### Added
+
+- **Trimmed-strip layout inference for self-training** — tight sprite strips whose frames are trimmed to their own content (for example a comet shrinking frame to frame) are now cut into frames automatically:
+  - When no layout hints are given and the image is clearly strip-shaped (long side at least 1.5× the short side, `TRIMMED_STRIP_MIN_ASPECT`), opaque runs along the long axis are split on gaps of at least 2 empty columns or rows (`TRIMMED_STRIP_SPLIT_GAP`); narrower gaps (such as a 1 px gap between a flame and its detached sparks) stay inside one frame, and at least two groups must exist.
+  - Each group is cropped to its own content, centered in a square whose side is the largest group extent, and resampled to the working size; `columns`/`rows` become the frame count on the long axis. `TrainedEffectLayout` gains `'trimmed'`, recorded in `training.reference.layout`.
+- **`comet` structure and comet-flame parameters** — a seventh motion structure for directional flame/comet strips:
+  - Three new normalized parameters in `TrainedEffectParams` / `TRAINED_PARAM_SPECS`: `tail` (tail length beyond the head, `0`–`1.6`), `flameWidth` (maximum half-width of the tail, `0`–`0.6`), and `flicker` (edge ripple amplitude, `0`–`1`). The renderer picks one primitive in order: an active arc draws the `slash` blade; otherwise, when `tail` and `flameWidth` are both positive, the `comet` renderer draws a hot round head at the origin with a flickering, jagged, color-striated tail along `aim`, shrinking uniformly from `sizeStart` to `sizeEnd` over the animation, with the coolest ramp tier doubling as a 1–2 px outline. Comet frames are pure geometry and identical for every seed.
+  - Reference analysis fits a comet guess (`fitCometGuess`) to the widest frame: the head sits at the centroid of the hottest ramp pixels (`ramp[0]`), the tail runs along the mask's principal axis away from the head, tail length and flame width come from the mask extents along and across that axis, and the shrink rate comes from the RMS-radius trend across frames. The `comet` candidate joins the deterministic multi-start search and becomes the default guess for elongated, directional flame strips.
+- **Layered shading for trained particles and core flash** — each trained particle now shades in three radial layers (cool rim, body, hot core) instead of one flat disc, and the core flash draws a cool ring, a warm body, and a hot center.
+
+### Changed
+
+- Trained model format is now version `3` (`TRAINED_MODEL_VERSION = 3`): `structure` accepts `comet`, `layout` accepts `trimmed`, and `params` require the 3 comet fields. Saved version `2` models are rejected with `Unsupported trained model version 2 (expected 3).`; `validateTrainedEffectModel` validates the comet parameter bounds.
+- `README.md`: self-training quick start, feature bullet, CLI option/log/JSON reference, and the "Self-training from a reference image" guide cover trimmed-strip layout inference, the `comet` structure, comet parameters, layered shading, and model version `3`; API reference and test counts updated.
+- `CONTRIBUTING.md`: project layout notes for `train-reference.ts` / `trained-render.ts`, the self-training test summary, and the release tag example updated.
+- Bumped version to `1.6.0` (`package.json`, `package-lock.json`, `src/version.ts`).
+- Test suite grew from 330 to 335 tests across 9 suites (trimmed-strip layout inference, comet flame training, comet parameter and version `3` validation, and CLI coverage for trimmed comet strips).
+
 ## [1.5.0] - 2026-12-28
 
 ### Added
@@ -112,7 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "New effect request" GitHub issue template and the CONTRIBUTING guide.
 - 195 tests across 6 suites.
 
-[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/PIXLORA-IO/vfx-forge/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.6.0
 [1.5.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.5.0
 [1.4.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.4.0
 [1.3.0]: https://github.com/PIXLORA-IO/vfx-forge/releases/tag/v1.3.0

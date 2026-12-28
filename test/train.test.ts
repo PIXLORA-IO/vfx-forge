@@ -115,6 +115,9 @@ function baseParams(overrides: Partial<TrainedEffectParams> = {}): TrainedEffect
     arcSpan: 0,
     arcThickness: 0,
     arcSkew: 0.5,
+    tail: 0,
+    flameWidth: 0,
+    flicker: 0,
     ...overrides,
   };
 }
@@ -465,6 +468,87 @@ describe('slash blade training', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Comet flame training
+// ---------------------------------------------------------------------------
+
+const COMET_PARAMS: Partial<TrainedEffectParams> = {
+  count: 1,
+  originX: 0.25,
+  originY: 0.5,
+  aim: 0,
+  speed: 0,
+  ease: 0,
+  sizeStart: 0.16,
+  sizeEnd: 0.07,
+  core: 0,
+  streak: 0,
+  jitter: 0,
+  stagger: 0,
+  life: 1,
+  tail: 0.7,
+  flameWidth: 0.3,
+  flicker: 0.5,
+};
+
+function opaqueArea(frame: PixelGrid): number {
+  let count = 0;
+  for (let offset = 3; offset < frame.data.length; offset += 4) {
+    if ((frame.data[offset] ?? 0) >= 128) count += 1;
+  }
+  return count;
+}
+
+describe('comet flame training', () => {
+  it('fits a directional comet reference strip', () => {
+    const source = sourceModel(COMET_PARAMS, { structure: 'comet', frames: 6 });
+    const frames = renderTrainedEffect(source);
+    const strip = packStrip(frames);
+    const model = trainEffectFromImage(strip, { name: 'comet-fit', epochs: 8 });
+
+    expect(model.structure).toBe('comet');
+    expect(model.size).toBe(SIZE);
+    expect(model.frames).toBe(6);
+    expect(model.training.reference.layout).toBe('strip');
+    expect(model.training.score).toBeGreaterThan(0.75);
+    expect(model.training.finalLoss).toBeLessThan(model.training.initialLoss);
+    expect(model.params.tail).toBeGreaterThan(0.3);
+    expect(model.params.flameWidth).toBeGreaterThan(0.1);
+    expect(meanIoU(frames, renderTrainedEffect(model))).toBeGreaterThan(0.75);
+
+    // The saved JSON form round-trips through the validator unchanged.
+    expect(validateTrainedEffectModel(JSON.parse(JSON.stringify(model)))).toEqual(model);
+  });
+
+  it('animates the comet by shrinking, keeping the seed out of it, and using the ramp', () => {
+    const model = validateTrainedEffectModel(
+      plainModel(COMET_PARAMS, { structure: 'comet', frames: 6 }),
+    );
+    const frames = renderTrainedEffect(model);
+    const areas = frames.map(opaqueArea);
+    expect(areas[0]).toBeGreaterThan(0);
+    for (let index = 1; index < areas.length; index += 1) {
+      expect(areas[index]).toBeLessThan(areas[index - 1] as number);
+    }
+    for (const frame of frames) {
+      for (const hex of opaqueColors(frame)) expect(model.ramp).toContain(hex);
+    }
+    expect(opaqueColors(frames[0] as PixelGrid)).toContain(model.ramp[0]);
+    expect(opaqueColors(frames[0] as PixelGrid)).toContain(model.ramp[model.ramp.length - 1]);
+    expect(frameListsEqual(frames, renderTrainedEffect(model, { seed: 99 }))).toBe(true);
+  });
+
+  it('lets an active slash blade take priority over comet parameters', () => {
+    const slashOnly = validateTrainedEffectModel(
+      plainModel(SLASH_PARAMS, { structure: 'slash', frames: 6 }),
+    );
+    const both = validateTrainedEffectModel(
+      plainModel({ ...SLASH_PARAMS, ...COMET_PARAMS }, { structure: 'slash', frames: 6 }),
+    );
+    expect(frameListsEqual(renderTrainedEffect(slashOnly), renderTrainedEffect(both))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Layout inference
 // ---------------------------------------------------------------------------
 
@@ -587,6 +671,31 @@ describe('reference layout inference', () => {
     });
     expect(model.size).toBe(8);
     expect(model.frames).toBe(4);
+    expect(model.ramp).toEqual(['#ffb020', '#ffb020']);
+  });
+
+  it('splits a trimmed transparent strip into centered frames', () => {
+    // Three trimmed frames of different sizes separated by 2px gaps; the 1px
+    // gap inside the first frame (a detached spark) must stay part of it.
+    const canvas = createCanvas(23, 10);
+    const block: RGBA = { r: 255, g: 176, b: 32, a: 255 };
+    fillRect(canvas, 0, 1, 8, 8, block);
+    fillRect(canvas, 9, 4, 2, 2, block);
+    fillRect(canvas, 13, 3, 5, 4, block);
+    fillRect(canvas, 20, 4, 3, 2, block);
+
+    const model = trainEffectFromImage(canvas, { epochs: 1 });
+    expect(model.training.reference).toEqual({
+      width: 23,
+      height: 10,
+      frames: 3,
+      columns: 3,
+      rows: 1,
+      cellSize: 11,
+      layout: 'trimmed',
+    });
+    expect(model.size).toBe(11);
+    expect(model.frames).toBe(3);
     expect(model.ramp).toEqual(['#ffb020', '#ffb020']);
   });
 
@@ -850,9 +959,9 @@ describe('validateTrainedEffectModel', () => {
     expectThrow(() => validateTrainedEffectModel(null), TypeError, /^Trained model must be an object\.$/);
     expectThrow(() => validateTrainedEffectModel([]), TypeError, /^Trained model must be an object\.$/);
     expectThrow(
-      () => validateTrainedEffectModel(withField('version', 3)),
+      () => validateTrainedEffectModel(withField('version', 2)),
       RangeError,
-      /^Unsupported trained model version 3 \(expected 2\)\.$/,
+      /^Unsupported trained model version 2 \(expected 3\)\.$/,
     );
     expectThrow(
       () => validateTrainedEffectModel(withField('name', 'Bad Name')),
@@ -877,7 +986,7 @@ describe('validateTrainedEffectModel', () => {
     expectThrow(
       () => validateTrainedEffectModel(withField('structure', 'vortex')),
       RangeError,
-      /^Trained model structure must be one of: burst, ring, plume, cone, slash, static \(received vortex\)\.$/,
+      /^Trained model structure must be one of: burst, ring, plume, cone, comet, slash, static \(received vortex\)\.$/,
     );
     expectThrow(
       () => validateTrainedEffectModel(withField('ramp', 'fire')),
@@ -954,6 +1063,21 @@ describe('validateTrainedEffectModel', () => {
       RangeError,
       /^Trained model param "arcStart" must be between 0 and 1 \(received -0\.5\)\.$/,
     );
+    expectThrow(
+      () => validateTrainedEffectModel(withParams({ tail: 2 })),
+      RangeError,
+      /^Trained model param "tail" must be between 0 and 1\.6 \(received 2\)\.$/,
+    );
+    expectThrow(
+      () => validateTrainedEffectModel(withParams({ flameWidth: 0.8 })),
+      RangeError,
+      /^Trained model param "flameWidth" must be between 0 and 0\.6 \(received 0\.8\)\.$/,
+    );
+    expectThrow(
+      () => validateTrainedEffectModel(withParams({ flicker: -1 })),
+      RangeError,
+      /^Trained model param "flicker" must be between 0 and 1 \(received -1\)\.$/,
+    );
   });
 
   it('rejects malformed training blocks', () => {
@@ -1013,7 +1137,7 @@ describe('validateTrainedEffectModel', () => {
     expectThrow(
       () => validateTrainedEffectModel(withReference({ layout: 'weird' })),
       RangeError,
-      /^Trained model training\.reference\.layout must be one of: single, strip, grid, gutters, explicit \(received weird\)\.$/,
+      /^Trained model training\.reference\.layout must be one of: single, strip, grid, gutters, trimmed, explicit \(received weird\)\.$/,
     );
   });
 });
@@ -1076,9 +1200,9 @@ describe('renderTrainedEffect and generateTrainedEffect', () => {
       /^options must be an object\.$/,
     );
     expectThrow(
-      () => renderTrainedEffect({ ...model, version: 3 } as unknown as TrainedEffectModel),
+      () => renderTrainedEffect({ ...model, version: 2 } as unknown as TrainedEffectModel),
       RangeError,
-      /^Unsupported trained model version 3 \(expected 2\)\.$/,
+      /^Unsupported trained model version 2 \(expected 3\)\.$/,
     );
     expectThrow(
       () => generateTrainedEffect(null as unknown as TrainedEffectModel),

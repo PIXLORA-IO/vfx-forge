@@ -16,6 +16,12 @@ const SIZE_JITTER_SHARE = 0.35;
 /** Core flash fades out between these two frame times. */
 const CORE_FADE_START = 0.15;
 const CORE_FADE_END = 0.9;
+/** Radial shading: body and hot-core radii as fractions of a particle's radius. */
+const SHADE_BODY_RATIO = 0.74;
+const SHADE_CORE_RATIO = 0.4;
+/** Ring and hot-center radii of the core flash, as fractions of its radius. */
+const CORE_RING_RATIO = 0.66;
+const CORE_HOT_RATIO = 0.34;
 /** Share of the color-tier depth that comes from age vs. distance travelled. */
 const DEPTH_AGE_SHARE = 0.55;
 const DEPTH_DISTANCE_SHARE = 0.45;
@@ -33,6 +39,27 @@ const ARC_FADE_START = 0.58;
 const ARC_FADE_END = 1;
 /** Tip sharpness exponent of the blade profile (smaller = blunter tips). */
 const ARC_TIP_POWER = 0.65;
+/** Comet flame: exponent shaping the width profile along the tail (lower = fuller far end). */
+const COMET_PROFILE_POWER = 0.62;
+/** Comet flame: width ripple share at flicker = 1. */
+const COMET_FLICKER_SHARE = 0.5;
+/** Comet flame: axial ripple frequencies (radians across the tail) and time drift (turns). */
+const COMET_WAVE_A = 17.5;
+const COMET_WAVE_B = 29;
+const COMET_WAVE_C = 43;
+const COMET_WAVE_DRIFT = 1.15;
+/** Comet flame: color tongue waves across the half-width and twist along the tail. */
+const COMET_TONGUE_WAVE = 6.5;
+const COMET_TONGUE_TWIST = 6;
+const COMET_TONGUE_SHARE = 0.1;
+/** Width of the cool silhouette outline around the comet flame, in pixels. */
+const COMET_OUTLINE_PX = 1.6;
+/** Comet flame depth (0 hot - 1 cool): head rim value, head radial power, body base/axis/edge shares. */
+const COMET_HEAD_DEPTH = 0.52;
+const COMET_HEAD_POWER = 1.3;
+const COMET_BODY_BASE = 0.3;
+const COMET_BODY_AXIS = 0.42;
+const COMET_BODY_EDGE = 0.28;
 
 /**
  * Parameters of the trained procedural particle-emitter model. Every value
@@ -86,6 +113,12 @@ export interface TrainedEffectParams {
   arcThickness: number;
   /** Slash blade: where the blade is thickest along the sweep (0-1; 0.5 centered, lower is closer to the head). */
   arcSkew: number;
+  /** Comet flame: tail length beyond the head along `aim` as a canvas fraction (0-1.6). Zero disables the comet. */
+  tail: number;
+  /** Comet flame: maximum half-width of the flame tail as a canvas fraction (0-0.6). Zero disables the comet. */
+  flameWidth: number;
+  /** Comet flame: edge ripple and flicker amplitude (0-1). */
+  flicker: number;
 }
 
 export interface TrainedParamSpec {
@@ -126,6 +159,9 @@ export const TRAINED_PARAM_SPECS: readonly TrainedParamSpec[] = Object.freeze([
   { key: 'arcSpan', min: -0.8, max: 0.8, step: 0.08 },
   { key: 'arcThickness', min: 0, max: 1, step: 0.05 },
   { key: 'arcSkew', min: 0, max: 1, step: 0.15 },
+  { key: 'tail', min: 0, max: 1.6, step: 0.12 },
+  { key: 'flameWidth', min: 0, max: 0.6, step: 0.08 },
+  { key: 'flicker', min: 0, max: 1, step: 0.15 },
 ]);
 
 /** Clamps (or wraps for `aim`, rounds for `count`) one parameter into its valid range. */
@@ -159,6 +195,11 @@ export interface TrainedRenderContext {
 /** True when the slash blade parameters are all set and the arc primitive draws. */
 function hasActiveArc(params: TrainedEffectParams): boolean {
   return params.arcRadius > 0 && params.arcThickness > 0 && Math.abs(params.arcSpan) > 0;
+}
+
+/** True when the comet flame parameters are set and the comet primitive draws. */
+function hasActiveComet(params: TrainedEffectParams): boolean {
+  return params.tail > 0 && params.flameWidth > 0;
 }
 
 /**
@@ -216,13 +257,98 @@ function renderArcFrame(
 }
 
 /**
+ * Renders one frame of the trained comet flame: a hot round head at the
+ * emitter origin with a flickering, jagged tail extending along `aim`. The
+ * whole shape shrinks uniformly from a `sizeStart` head radius at t = 0 to a
+ * `sizeEnd` head radius at t = 1 (tail and width scale with it). Colors run
+ * from the hottest ramp entry at the head center toward the coolest entry at
+ * the flame edges, which doubles as a 1-2px silhouette outline. Pure
+ * geometry: comet frames are identical for every seed.
+ */
+function renderCometFrame(
+  params: TrainedEffectParams,
+  size: number,
+  t: number,
+  colors: readonly RGBA[],
+  lastTier: number,
+): PixelGrid {
+  const canvas = createCanvas(size, size);
+  if (colors.length === 0 || params.sizeStart <= 0) return canvas;
+  const headRadius = params.sizeStart + (params.sizeEnd - params.sizeStart) * t;
+  if (headRadius <= 0.0005) return canvas;
+  const shape = headRadius / params.sizeStart;
+  const headR = params.sizeStart;
+  const tailLen = params.tail;
+  const halfMax = params.flameWidth;
+  const ox = params.originX * size;
+  const oy = params.originY * size;
+  const angle = params.aim * TAU;
+  const ax = Math.cos(angle);
+  const ay = Math.sin(angle);
+  const drift = t * TAU * COMET_WAVE_DRIFT;
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      // Base-scale canvas fractions relative to the origin (undo the time shrink).
+      const dx = (x + 0.5 - ox) / size / shape;
+      const dy = (y + 0.5 - oy) / size / shape;
+      const u = dx * ax + dy * ay;
+      const v = -dx * ay + dy * ax;
+      const dHead = Math.hypot(u, v);
+      let margin = -1;
+      let depth = 0;
+      if (dHead <= headR) {
+        margin = (headR - dHead) * shape * size;
+        depth = COMET_HEAD_DEPTH * Math.pow(dHead / headR, COMET_HEAD_POWER);
+      }
+      if (u > 0 && u < tailLen) {
+        const q = u / tailLen;
+        const profile = Math.sin(Math.PI * Math.pow(q, COMET_PROFILE_POWER));
+        const wave =
+          Math.sin(q * COMET_WAVE_A - drift) * 0.5 +
+          Math.sin(q * COMET_WAVE_B + drift * 0.7 + 1.7) * 0.3 +
+          Math.sin(q * COMET_WAVE_C - drift * 1.3 + 0.6) * 0.2;
+        const edge = Math.max(0.05, 1 + params.flicker * COMET_FLICKER_SHARE * wave);
+        const width = halfMax * profile * edge;
+        if (width > 0 && Math.abs(v) <= width) {
+          const pxMargin = (width - Math.abs(v)) * shape * size;
+          if (pxMargin > margin) {
+            margin = pxMargin;
+            const lane = Math.abs(v) / width;
+            const tongue = Math.sin(lane * Math.PI * COMET_TONGUE_WAVE + q * COMET_TONGUE_TWIST - drift * 0.6);
+            depth = clamp(
+              COMET_BODY_BASE +
+                COMET_BODY_AXIS * q +
+                COMET_BODY_EDGE * lane +
+                COMET_TONGUE_SHARE * tongue,
+              0,
+              1,
+            );
+          }
+        }
+      }
+      if (margin < 0) continue;
+      const tier =
+        margin <= COMET_OUTLINE_PX
+          ? lastTier
+          : Math.min(lastTier, Math.floor(clamp(depth, 0, 1) * colors.length));
+      setPixel(canvas, x, y, colors[tier] as RGBA);
+    }
+  }
+  return canvas;
+}
+
+/**
  * Deterministic renderer for the trained particle-emitter family. Each
  * particle consumes the same four RNG draws in order, so raising `count`
  * keeps existing particles stable — which makes the parameter landscape
  * kind to coordinate descent. Colors cool from the ramp's hot end toward its
- * cool end with particle age and distance from the emitter. When the slash
- * blade parameters are active (`arcRadius`, `arcThickness`, and `arcSpan` all
- * non-zero) the frame is the crescent blade instead of particles and core.
+ * cool end with particle age and distance from the emitter; each particle is
+ * shaded in three layers (cool rim, body, hot core) and the core flash in
+ * three layers too. When the slash blade parameters are active (`arcRadius`,
+ * `arcThickness`, and `arcSpan` all non-zero) the frame is the crescent blade
+ * instead; otherwise, when the comet parameters are active (`tail` and
+ * `flameWidth` both positive) the frame is the directional comet flame.
  */
 export function renderTrainedFrames(
   params: TrainedEffectParams,
@@ -235,6 +361,7 @@ export function renderTrainedFrames(
   const oy = params.originY * size;
   const out: PixelGrid[] = [];
   const arcActive = hasActiveArc(params);
+  const cometActive = !arcActive && hasActiveComet(params);
 
   for (let index = 0; index < frames; index += 1) {
     const t = frameTime(index, frames);
@@ -242,11 +369,19 @@ export function renderTrainedFrames(
       out.push(renderArcFrame(params, size, t, colors, lastTier));
       continue;
     }
+    if (cometActive) {
+      out.push(renderCometFrame(params, size, t, colors, lastTier));
+      continue;
+    }
     const canvas = createCanvas(size, size);
 
     if (params.core > 0 && colors.length > 0) {
       const coreRadius = params.core * size * (1 - smoothstep(CORE_FADE_START, CORE_FADE_END, t));
-      if (coreRadius >= 0.5) drawCircle(canvas, ox, oy, coreRadius, colors[0] as RGBA);
+      if (coreRadius >= 0.5) {
+        drawCircle(canvas, ox, oy, coreRadius, colors[Math.min(lastTier, 2)] as RGBA);
+        drawCircle(canvas, ox, oy, coreRadius * CORE_RING_RATIO, colors[Math.min(lastTier, 1)] as RGBA);
+        drawCircle(canvas, ox, oy, coreRadius * CORE_HOT_RATIO, colors[0] as RGBA);
+      }
     }
 
     if (colors.length === 0) {
@@ -284,7 +419,7 @@ export function renderTrainedFrames(
         sizeFactor;
       const away = clamp(Math.hypot(hx - ox, hy - oy) / (size * DEPTH_DISTANCE_SCALE), 0, 1);
       const depth = clamp(DEPTH_AGE_SHARE * local + DEPTH_DISTANCE_SHARE * away, 0, 1);
-      const tier = Math.min(lastTier, Math.floor(depth * colors.length));
+      const tier = Math.min(lastTier, Math.floor(depth * colors.length) + 1);
       const trailTier = Math.min(lastTier, tier + 1);
 
       if (params.streak > 0) {
@@ -294,7 +429,11 @@ export function renderTrainedFrames(
         }
       }
       if (radius >= 0.5) {
-        drawCircle(canvas, hx, hy, radius, colors[tier] as RGBA);
+        // Layered radial shading: cool rim, body, then a hotter core, so each
+        // particle reads as a tiny flame instead of a flat disc.
+        drawCircle(canvas, hx, hy, radius, colors[Math.min(lastTier, tier + 1)] as RGBA);
+        drawCircle(canvas, hx, hy, radius * SHADE_BODY_RATIO, colors[tier] as RGBA);
+        drawCircle(canvas, hx, hy, radius * SHADE_CORE_RATIO, colors[Math.max(0, tier - 1)] as RGBA);
       } else {
         setPixel(canvas, Math.floor(hx), Math.floor(hy), colors[tier] as RGBA);
       }

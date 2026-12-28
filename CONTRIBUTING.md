@@ -40,9 +40,9 @@ src/
     ├── postprocess.ts    Outline and mirror post-processing (flipHorizontal, flipVertical, postProcessFrames)
     ├── custom.ts         defineEffect, renderCustomEffect, generateCustomEffect for user-defined effects
     ├── train.ts          trainEffectFromImage, validateTrainedEffectModel, renderTrainedEffect, generateTrainedEffect
-    ├── train-reference.ts  Reference layout inference, background keying, ramp learning, structure and arc analysis, starting candidates
+    ├── train-reference.ts  Reference layout inference, background keying, ramp learning, structure, arc, and comet analysis, starting candidates
     ├── train-optimizer.ts  Mask statistics, combined loss, coordinate-descent optimizer
-    ├── trained-render.ts   Trained emitter and slash-arc renderer, parameter specs, and bounds
+    ├── trained-render.ts   Trained emitter, slash-arc, and comet-flame renderer, parameter specs, and bounds
     ├── render.ts         Maps effect names to renderers
     ├── rng.ts            Seeded mulberry32 RNG, stateless hash, seed mixing
     ├── draw.ts           Canvas, pixel, line, circle, and polygon primitives
@@ -111,7 +111,7 @@ Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull
 - Tests use **Vitest** and run entirely in-memory or in temporary directories created per test.
 - Do not add binary fixtures, network access, or tests that depend on wall-clock timing. The demo images in `assets/` are for documentation only.
 - Cover normal behavior, edge cases, and invalid input. Most validation errors are `RangeError` or `TypeError`.
-- Effect tests assert invariants across seeds and sizes (frame count, dimensions, non-empty frames, fade-out, palette lock, determinism); pipeline tests assert exact manifests, metadata, and packing output; post-processing and GIF tests (`test/postprocess.test.ts`, `test/gif.test.ts`) verify outlines, flips, custom ramps, and GIF decoding with the in-repo decoder helper (`test/gif-decode.ts`); `test/train.test.ts` covers layout inference, automatic background keying, ramp learning, training fit quality (particle and slash structures), model validation, rendering, and `generateTrainedEffect`; CLI tests drive `runCli` in-process with captured streams and per-test temp directories (including `--train` / `--model`), so no child processes are spawned and the suite runs identically on every OS.
+- Effect tests assert invariants across seeds and sizes (frame count, dimensions, non-empty frames, fade-out, palette lock, determinism); pipeline tests assert exact manifests, metadata, and packing output; post-processing and GIF tests (`test/postprocess.test.ts`, `test/gif.test.ts`) verify outlines, flips, custom ramps, and GIF decoding with the in-repo decoder helper (`test/gif-decode.ts`); `test/train.test.ts` covers layout inference (including trimmed strips), automatic background keying, ramp learning, training fit quality (particle, slash, and comet structures), model validation, rendering, and `generateTrainedEffect`; CLI tests drive `runCli` in-process with captured streams and per-test temp directories (including `--train` / `--model`), so no child processes are spawned and the suite runs identically on every OS.
 - When intentionally changing an effect's look, update the deterministic expectations deliberately and include a seed and option set that reproduces the result in the pull request.
 - Run `npm test` and `npm run typecheck` before opening a pull request.
 
@@ -135,8 +135,8 @@ Releases are published to npm from GitHub Actions by the `Publish` workflow (`.g
 4. Commit the release, then tag it and push the tag:
 
    ```bash
-   git tag -a v1.5.0 -m "vfx-forge 1.5.0"
-   git push origin v1.5.0
+   git tag -a v1.6.0 -m "vfx-forge 1.6.0"
+   git push origin v1.6.0
    ```
 
 5. The tag push triggers the `Publish` workflow: it checks that the tag matches `package.json`, installs dependencies, upgrades the runner's npm (Trusted Publishing needs npm `>= 11.5.1`), then runs `npm publish --provenance --access public` (`prepublishOnly` runs typecheck and tests, and `prepare` builds once).

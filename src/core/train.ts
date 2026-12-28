@@ -48,12 +48,12 @@ export const DEFAULT_TRAIN_NAME = 'trained';
 /** Alpha cutoff that separates opaque reference pixels from transparent ones. */
 export const TRAIN_ALPHA_THRESHOLD = 128;
 /** Format version written into every trained model. */
-export const TRAINED_MODEL_VERSION = 2;
+export const TRAINED_MODEL_VERSION = 3;
 
 const MAX_TRAIN_NAME_LENGTH = 48;
 const TRAIN_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const STRUCTURES: readonly TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'slash', 'static'];
-const LAYOUTS: readonly TrainedEffectLayout[] = ['single', 'strip', 'grid', 'gutters', 'explicit'];
+const STRUCTURES: readonly TrainedEffectStructure[] = ['burst', 'ring', 'plume', 'cone', 'comet', 'slash', 'static'];
+const LAYOUTS: readonly TrainedEffectLayout[] = ['single', 'strip', 'grid', 'gutters', 'trimmed', 'explicit'];
 
 /** Options for `trainEffectFromImage`. */
 export interface TrainingOptions {
@@ -104,8 +104,8 @@ export interface TrainedModelTraining {
  * option (size, frames, seed, palette, scale, outline, GIF, ...).
  */
 export interface TrainedEffectModel {
-  /** Model format version (currently 2). */
-  version: 2;
+  /** Model format version (currently 3). */
+  version: 3;
   name: string;
   /** Default square canvas edge in pixels (8-128), taken from the reference cell size. */
   size: number;
@@ -300,7 +300,7 @@ export function trainEffectFromImage(
   const targets: MaskStats[] = split.frames.map((frame) =>
     computeMaskStats(maskFromAlpha(frame, opts.alphaThreshold), size, size),
   );
-  const analysis = analyzeReference(targets, size);
+  const analysis = analyzeReference(targets, size, split.frames, ramp, opts.alphaThreshold);
   const context: LossContext = { size, frames, seed: opts.seed, ramp: rampColors, targets };
   // Multi-start: score every structure's starting guess and refine the best.
   const candidates = initialParamCandidates(analysis);
@@ -508,7 +508,7 @@ function validateModelTraining(value: unknown, frames: number): TrainedModelTrai
  * Validates a trained model (for example parsed from a saved
  * `training.json`) and returns a frozen, normalized copy. Ramp colors are
  * lowercased, parameters are checked against the render bounds, and
- * `version` must be 2.
+ * `version` must be 3.
  */
 export function validateTrainedEffectModel(input: unknown): TrainedEffectModel {
   if (!isPlainObject(input)) {
